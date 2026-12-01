@@ -1,0 +1,26 @@
+# Example configuration for the demo: per-survey settings.
+# Upload it in the web app sidebar ("Load a YAML config") to show that every
+# scientific choice is configurable and recorded with the results.
+standardization:
+  alpha: 0.148
+  beta: 3.112
+  sigma_int: {default: 0.10, LOWZ: 0.12, MIDZ: 0.10, HIGHZ: 0.09}
+systematics:
+  - name: calibration
+    type: calibration
+    per_survey: true
+    sigma: 0.01
+    surveys: {LOWZ: 0.015, MIDZ: 0.008, HIGHZ: 0.006, FOLLOWUP: 0.02}
+    doc: Zero-point uncertainty, different for each survey
+  - name: redshift_shift
+    type: redshift
+    sigma: 4.0e-05
+  - name: mw_extinction
+    type: mwebv
+    fraction: 0.05
+    R_B: 4.1
+  - name: beta_uncertainty
+    type: parameter
+    parameter: beta
+    sigma: 0.05
+    doc: Uncertainty of the colour coefficient

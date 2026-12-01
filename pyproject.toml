@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sncov"
+version = "1.0.0"
+description = "Format-agnostic Type Ia supernova distance covariance matrix toolkit (statistical + systematic)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "BSD-3-Clause" }
+keywords = ["astronomy", "supernova", "cosmology", "covariance", "SALT3", "Hubble diagram"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Astronomy",
+    "Intended Audience :: Science/Research",
+]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "pandas>=2.0",
+    "astropy>=5.3",
+    "matplotlib>=3.7",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+lightcurves = ["sncosmo>=2.10", "iminuit>=2.20"]
+app = ["streamlit>=1.30", "plotly>=5.18"]
+excel = ["openpyxl>=3.1"]
+dev = ["pytest>=7.4"]
+all = ["sncosmo>=2.10", "iminuit>=2.20", "streamlit>=1.30", "plotly>=5.18", "openpyxl>=3.1", "pytest>=7.4"]
+
+[project.scripts]
+sncov = "sncov.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sncov = ["data/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["network: requires internet access (SALT3 model / bandpass downloads)"]

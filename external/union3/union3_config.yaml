@@ -1,0 +1,22 @@
+# sncov configuration for the Union3 UNITY inputs (written by union3_to_sncov.py)
+# Union3's per-SN (mB, x1, c) covariance ALREADY includes lensing, peculiar velocity
+# and Milky Way extinction scatter, and every systematic is in the derivative file.
+# So sncov's own versions of those terms are switched off here to avoid double counting.
+standardization:
+  alpha: 0.148
+  beta: 3.112
+  sigma_int: 0.1       # UNITY fits sigma_int per sample; one global value here
+  use_biascor: false
+uncertainties:
+  sigma_vpec_kms: 0.0          # already in the per-SN covariance
+  lensing_coeff: 0.0           # already in the per-SN covariance
+  use_redshift_error: false
+duplicates:
+  enabled: false               # Union3 has one entry per SN
+cuts:
+  enabled: false               # Union3 is already cut by its authors
+systematics:
+  - name: union3_systematics
+    type: eta_derivatives
+    file: external/union3/union3_calib_derivs.npz
+    doc: Union3 1-sigma (mB, x1, c) shifts for all 517 systematics (calibration, bulk flows, redshift, dust maps ...)

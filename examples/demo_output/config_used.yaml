@@ -1,0 +1,34 @@
+standardization: {alpha: 0.148, beta: 3.112, M: -19.253, gamma: 0.0, mass_step: 10.0,
+  mass_tau: 0.0, sigma_int: 0.1, use_biascor: true, mb_x0_offset: 10.635}
+uncertainties: {sigma_vpec_kms: 250.0, lensing_coeff: 0.055, use_redshift_error: true,
+  level_c_err_is_total: true, floor: 0.0}
+fiducial: {H0: 70.0, Om0: 0.3}
+duplicates: {enabled: true, match_by_name: true, match_radius_arcsec: 1.0, max_dz: 0.001}
+cuts: {enabled: true, x1_abs_max: 3.0, c_min: -0.3, c_max: 0.3, x1_err_max: 1.5, t0_err_max: 2.0,
+  fitprob_min: 0.001, z_min: 0.0, z_max: 10.0}
+lightcurve:
+  model: salt3
+  band_map: {}
+  band_prefix: sdss
+  zpsys: ab
+  mw_dust: true
+  r_v: 3.1
+  x1_bounds: [-5.0, 5.0]
+  c_bounds: [-0.5, 1.0]
+  phase_range: [-15.0, 45.0]
+  min_points: 5
+  min_bands: 2
+systematics:
+- {name: calibration, type: calibration, sigma: 0.01, per_survey: true, dmb_dzp: 1.0,
+  dc_dzp: 0.0, doc: 'Photometric zero-point uncertainty, independent per survey'}
+- {name: redshift_shift, type: redshift, sigma: 4.0e-05, doc: Coherent redshift offset
+    (Pantheon+ zHD systematic)}
+- {name: mw_extinction, type: mwebv, fraction: 0.05, R_B: 4.1, doc: 5% scale uncertainty
+    of Milky Way E(B-V) maps}
+- {name: bias_correction, type: biascor, fraction: 0.1, doc: 10% scale uncertainty
+    of the selection-bias correction}
+- {name: host_mass_step, type: parameter, parameter: gamma, sigma: 0.01, doc: Uncertainty
+    in the host-mass step size}
+columns: {}
+prefer_level: auto
+psd_repair: true

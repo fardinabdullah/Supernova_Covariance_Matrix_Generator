@@ -1,0 +1,97 @@
+# =============================================================================
+# sncov configuration template
+# Every key is optional - anything you leave out keeps the default shown here.
+# =============================================================================
+
+# Tripp standardisation:  mu = mB - M + alpha*x1 - beta*c + delta_host - delta_bias
+standardization:
+  alpha: 0.148          # stretch coefficient   (Pantheon+, Brout et al. 2022)
+  beta: 3.112           # colour coefficient    (Pantheon+, Brout et al. 2022)
+  M: -19.253            # absolute magnitude    (SH0ES, Riess et al. 2022)
+  gamma: 0.0            # host-mass step size [mag]; 0 disables the correction
+  mass_step: 10.0       # log10(M*/Msun) location of the step
+  mass_tau: 0.0         # sigmoid width of the step; 0 = sharp step
+  sigma_int: 0.1        # intrinsic scatter [mag]; or per survey: {default: 0.1, LOWZ: 0.12}
+  use_biascor: true     # subtract a bias-correction column (biasCor_mu) if present
+  mb_x0_offset: 10.635  # mB = -2.5 log10(x0) + offset  (SNANA convention)
+
+uncertainties:
+  sigma_vpec_kms: 250.0       # peculiar-velocity dispersion [km/s]
+  lensing_coeff: 0.055        # sigma_lens = 0.055 z  (Jonsson et al. 2010)
+  use_redshift_error: true    # propagate measured redshift errors (zHDERR / dz)
+  zerr_includes_vpec: auto    # redshift error already contains sigma_v (Pantheon+ zHDERR)? auto = yes if > 100 km/s
+  level_c_err_is_total: true  # distance tables: quoted mu errors already include all stat. terms
+  floor: 0.0                  # extra error floor added in quadrature [mag]
+
+fiducial:                     # used only for d(mu)/dz and plots
+  H0: 70.0
+  Om0: 0.3
+
+duplicates:                   # same SN observed by several surveys -> correlated errors
+  enabled: true
+  match_by_name: true
+  match_radius_arcsec: 1.0
+  max_dz: 0.001
+
+cuts:                         # standard cosmology-grade SALT cuts
+  enabled: true
+  x1_abs_max: 3.0
+  c_min: -0.3
+  c_max: 0.3
+  x1_err_max: 1.5
+  t0_err_max: 2.0
+  fitprob_min: 0.001
+  z_min: 0.0
+  z_max: 10.0
+
+lightcurve:                   # only used for raw photometry (level A)
+  model: salt3                # sncosmo source: salt3, salt2, salt3-nir, ...
+  band_map: {}                # e.g. {g: desg, r: desr}  or  {B: bessellb}
+  band_prefix: sdss           # single-letter ugriz bands become <prefix><band>
+  zpsys: ab
+  mw_dust: true               # Milky Way CCM89 extinction from MWEBV
+  r_v: 3.1
+  x1_bounds: [-5.0, 5.0]
+  c_bounds: [-0.5, 1.0]
+  phase_range: [-15.0, 45.0]  # rest-frame days used in the final fit
+  min_points: 5
+  min_bands: 2
+
+# Systematic budget.  Each entry contributes  C_k = scale^2 * dmu_k dmu_k^T.
+# Entries whose required columns are missing are skipped and reported.
+# Types: calibration | redshift | mwebv | biascor | parameter | column | matrix
+systematics:
+  - name: calibration
+    type: calibration
+    sigma: 0.01               # zero-point uncertainty [mag]
+    per_survey: true          # independent per survey (needs a survey column)
+    dmb_dzp: 1.0              # d mB / d ZP
+    dc_dzp: 0.0               # d c  / d ZP
+    doc: Photometric zero-point uncertainty, independent per survey
+  - name: redshift_shift
+    type: redshift
+    sigma: 4.0e-05
+    doc: Coherent redshift offset (Pantheon+ zHD systematic)
+  - name: mw_extinction
+    type: mwebv
+    fraction: 0.05
+    R_B: 4.1
+    doc: 5% scale uncertainty of Milky Way E(B-V) maps
+  - name: bias_correction
+    type: biascor
+    fraction: 0.1
+    doc: 10% scale uncertainty of the selection-bias correction
+  - name: host_mass_step
+    type: parameter
+    parameter: gamma
+    sigma: 0.01
+    doc: Uncertainty in the host-mass step size
+  # Examples of further entries:
+  # - {name: beta_unc, type: parameter, parameter: beta, sigma: 0.05}
+  # - {name: cal_DES,  type: calibration, sigma: 0.005, surveys: {DES: 0.005, LOWZ: 0.015}}
+  # - {name: my_sys,   type: column, column: DELTA_MU_SYS}          # per-SN shifts in your table
+  # - {name: jla_cal,  type: matrix, file: C_cal_mu.txt, scale: 1.0}
+
+columns: {}         # force a column mapping, canonical: source   e.g. {z: z_cmb_corr, mu: DM_final}
+prefer_level: auto  # auto | B | C  (when a table has both SALT parameters and distances)
+psd_repair: true    # repair tiny negative eigenvalues (always reported)
