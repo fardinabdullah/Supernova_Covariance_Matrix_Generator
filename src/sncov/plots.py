@@ -46,6 +46,9 @@ def _style(ax):
 
 
 def _fig(w=7.5, h=4.5, **kw):
+    # constrained layout is computed once at draw time; saving with bbox_inches="tight"
+    # would render every figure twice
+    kw.setdefault("layout", "constrained")
     fig = plt.figure(figsize=(w, h), facecolor=SURFACE, **kw)
     return fig
 
@@ -53,7 +56,7 @@ def _fig(w=7.5, h=4.5, **kw):
 def hubble_diagram(z, mu, err, fit=None, zhel=None, H0: float = 70.0, title: str = "Hubble diagram"):
     z = np.asarray(z, float); mu = np.asarray(mu, float); err = np.asarray(err, float)
     fig = _fig(7.5, 6.0)
-    gs = fig.add_gridspec(2, 1, height_ratios=[3, 1.3], hspace=0.06)
+    gs = fig.add_gridspec(2, 1, height_ratios=[3, 1.3])
     ax = fig.add_subplot(gs[0]); axr = fig.add_subplot(gs[1], sharex=ax)
     Om0, dM, w0 = 0.3, 0.0, -1.0
     if fit is not None:
@@ -128,7 +131,6 @@ def error_budget(budget_df, title: str = "Error budget (RMS per supernova)"):
               frameon=False, fontsize=9, labelcolor=INK2, loc="lower right")
     ax.set_title(title, loc="left", fontsize=12)
     ax.set_xlim(0, df["rms_sigma_mag"].max() * 1.25 if len(df) else 1)
-    fig.tight_layout()
     return fig
 
 
@@ -142,7 +144,6 @@ def errors_vs_z(z, err_stat, err_sys, title: str = "Diagonal uncertainty vs reds
     ax.set_xlabel("redshift z"); ax.set_ylabel("σ_μ [mag]")
     ax.legend(frameon=False, fontsize=9, labelcolor=INK2)
     ax.set_title(title, loc="left", fontsize=12)
-    fig.tight_layout()
     return fig
 
 
@@ -155,11 +156,10 @@ def eigen_spectrum(C, title: str = "Eigenvalue spectrum"):
     ax.set_yscale("log")
     ax.set_xlabel("eigenvalue rank"); ax.set_ylabel("eigenvalue [mag²]")
     ax.set_title(title, loc="left", fontsize=12)
-    fig.tight_layout()
     return fig
 
 
 def save(fig, path, dpi: int = 150):
-    fig.savefig(path, dpi=dpi, facecolor=SURFACE, bbox_inches="tight")
+    fig.savefig(path, dpi=dpi, facecolor=SURFACE)
     plt.close(fig)
     return path

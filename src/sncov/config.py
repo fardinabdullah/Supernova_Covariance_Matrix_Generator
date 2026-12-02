@@ -27,7 +27,8 @@ class Standardization:
     gamma: float = 0.0              # host-mass step [mag]; 0 disables
     mass_step: float = 10.0         # log10(M*/Msun) location of the step
     mass_tau: float = 0.0           # width of a smooth (sigmoid) step; 0 = sharp step
-    sigma_int: Union[float, Dict[str, float]] = 0.10   # intrinsic scatter, global or per survey
+    sigma_int: Union[float, Dict[str, float], str] = 0.10   # intrinsic scatter: global, per survey, or "fit"
+    sigma_int_bounds: List[float] = field(default_factory=lambda: [0.0, 0.3])  # range allowed when fitting
     use_biascor: bool = True        # subtract a 'biascor' column if present
     mb_x0_offset: float = 10.635    # mB = -2.5 log10(x0) + offset (SNANA/SALT convention)
 

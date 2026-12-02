@@ -16,7 +16,11 @@ from typing import Dict, Iterable, Optional
 import numpy as np
 import pandas as pd
 
-ALL_FORMATS = ("cov", "npz", "fits", "csv")
+ALL_FORMATS = ("cov", "cov_parts", "npz", "fits", "csv")
+DEFAULT_FORMATS = ("cov", "npz", "fits")
+# cov       covariance_total.cov (Pantheon text format)
+# cov_parts covariance_stat.cov + covariance_sys.cov as text (also always inside .npz/.fits)
+# csv       labelled N x N matrix; optional because text output of N^2 values is slow for large N
 
 
 def write_cov(path, C: np.ndarray) -> Path:
@@ -24,8 +28,32 @@ def write_cov(path, C: np.ndarray) -> Path:
     n = C.shape[0]
     with open(path, "w", encoding="ascii") as f:
         f.write(f"{n}\n")
-        np.savetxt(f, C.reshape(-1), fmt="%.10e")
+        # one value per line (Pantheon/SNANA layout); formatting a whole row per
+        # call is ~N times fewer Python steps than one call per value
+        np.savetxt(f, np.asarray(C, float), fmt="%.10e", delimiter="\n")
     return path
+
+
+def compact_components(components: Dict[str, np.ndarray],
+                       vectors: Optional[Dict[str, np.ndarray]] = None) -> Dict[str, np.ndarray]:
+    """Store each component in its smallest exact form.
+
+    * diagonal matrices  -> '<name>_diag'     (N,)      C = diag(v)
+    * low-rank matrices  -> '<name>_vectors'  (N, K)    C = V V^T   (when K < N/4)
+    * anything else      -> '<name>'          (N, N)
+    Full N x N copies of every component would make a 3000-SN export ~1 GB."""
+    out: Dict[str, np.ndarray] = {}
+    vectors = vectors or {}
+    for name, M in components.items():
+        M = np.asarray(M, float)
+        d = np.diag(M)
+        if not np.any(M - np.diag(d)):
+            out[f"{name}_diag"] = d
+        elif name in vectors and vectors[name].shape[1] < M.shape[0] / 4:
+            out[f"{name}_vectors"] = vectors[name]
+        else:
+            out[name] = M
+    return out
 
 
 def write_csv_matrix(path, C: np.ndarray, names: Optional[Iterable[str]] = None) -> Path:
@@ -42,7 +70,8 @@ def write_npz(path, matrices: Dict[str, np.ndarray], table: pd.DataFrame) -> Pat
     for col in ("z", "zhel", "mu", "mu_err_total"):
         if col in table.columns:
             arrays[col] = table[col].to_numpy(float)
-    np.savez_compressed(path, **arrays)
+    big = sum(a.nbytes for a in arrays.values()) > 20e6
+    (np.savez if big else np.savez_compressed)(path, **arrays)   # dense floats barely compress; skip it when large
     return path
 
 
@@ -64,7 +93,11 @@ def write_fits(path, matrices: Dict[str, np.ndarray], table: pd.DataFrame, heade
     hdus = [prim]
     for name, M in items[1:]:
         h = fits.ImageHDU(np.asarray(M, np.float64), name=name.upper()[:68])
-        h.header["BUNIT"] = "mag2"
+        h.header["BUNIT"] = "mag" if name.endswith("_vectors") else "mag2"
+        if name.endswith("_vectors"):
+            h.header["COMMENT"] = "low-rank factor V: component = V V^T"
+        elif name.endswith("_diag"):
+            h.header["COMMENT"] = "diagonal of a diagonal component"
         hdus.append(h)
     t = table.copy()
     for c in t.columns:

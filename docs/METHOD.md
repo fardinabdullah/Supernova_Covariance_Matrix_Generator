@@ -169,6 +169,19 @@ independent. Hence
 
 This is the treatment used for Pantheon+ duplicates.
 
+### 5.4 Fitting the intrinsic scatter per sample (`sigma_int: fit`, `scatter.py`)
+Samples differ in how much unexplained scatter they show (Union3: from about 0.08 to beyond 0.3 mag).
+With `sigma_int: fit` the scatter of each sample s is chosen so that its Hubble residuals r have
+χ²/dof = 1, as in Conley+2011, Betoule+2014 and Scolnic+2022:
+
+  Σ_{i∈s} r_i² / (v_i + σ_s²) = N_s − p_s
+
+Here v_i is supernova i's variance without intrinsic scatter, and p_s is the sample's share of the fitted
+parameters. The matrix is rebuilt and the Hubble diagram refitted until no σ_s changes by more than
+0.001 mag (typically 3 iterations). Values are limited to `sigma_int_bounds` (default 0–0.3). Samples with
+fewer than 5 supernovae use the value of the full set. A sample at the upper bound usually contains outliers.
+On Union3 this gives χ²/dof = 1.04 and Ω_m = 0.349 ± 0.030 (UNITY: 0.356).
+
 ## 6. Systematic covariance  (`systematics.py`)
 
 For a systematic source k with uncertainty σ_k, shift the source by +1σ, recompute every
@@ -303,3 +316,18 @@ covered by a regression test:
 5. velocity errors folded into `zHDERR` were counted twice.
 
 Per-SN covariance repair and per-SN `VPECERR` support were added at the same time.
+
+## 13. Build-time estimate  (`estimate.py`, `timing.py`)
+
+Every stage is timed (`StageTimer`). Before a run, the time of each stage is predicted as
+
+  t_stage = machine_factor × correction_stage × (a + b·N + c·N² + d·N³ + e·bytes + f·N_lightcurves)
+
+* the coefficients were fitted by relative least squares to pipeline timings at N = 250 … 2000 (N² terms:
+  filling matrices and text output; N³ terms: eigen-decompositions and Cholesky factorisations);
+* `machine_factor` comes from an ~80 ms linear-algebra speed test (warm-up, then best of 7) relative to
+  the calibration computer, so a slower or busier PC gets a proportionally larger estimate;
+* `correction_stage` is an exponential moving average of actual / predicted from earlier runs on the same
+  computer, stored in `~/.sncov/timing_history.json` (the estimate still works if that file cannot be written).
+
+In testing: Union3 (2087 SNe, σ_int fit) estimated 26 s, measured 26.7 s.

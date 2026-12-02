@@ -22,6 +22,7 @@ from .readers import LightCurve, Loaded, LoadedMatrix, LoadedTable, load
 from .schema import DataLevel, missing_for
 from .standardize import ensure_mb, compute_mu, lc_variance, repair_blocks, salt_cov_blocks
 from .validation import validate
+from .timing import StageTimer, format_seconds
 
 Progress = Optional[Callable[[str, float], None]]
 
@@ -43,11 +44,56 @@ class RunResult:
     cosmology: Optional[CosmoFit] = None
     provenance: Dict = field(default_factory=dict)
     log: List[str] = field(default_factory=list)
+    timings: Dict[str, float] = field(default_factory=dict)     # seconds per stage
+    scatter_fit: Optional[object] = None                        # ScatterFit when sigma_int: fit
+    estimate: Optional[object] = None                           # RuntimeEstimate made before the run
+    features: Dict = field(default_factory=dict)                # sizes used by the runtime estimator
+    wall_seconds: Optional[float] = None                        # total wall time incl. export (set by the app)
 
-    def export(self, outdir, formats: Sequence[str] = ("cov", "npz", "fits", "csv"),
+    @property
+    def build_seconds(self) -> float:
+        return float(sum(v for k, v in self.timings.items() if k != "export"))
+
+    def export(self, outdir, formats: Sequence[str] = ("cov", "npz", "fits"),
                report: bool = True, figures: bool = True) -> Dict[str, Path]:
+        """Write all products.  Data files first ('export'), then figures and the
+        HTML report ('figures & report'); each part is timed separately."""
+        files = self.export_data(outdir, formats)
+        if report or figures:
+            files.update(self.export_report(outdir, report=report, figures=figures))
+        return files
+
+    def export_data(self, outdir, formats: Sequence[str] = ("cov", "npz", "fits")) -> Dict[str, Path]:
+        """Matrices, tables, validation, provenance and config (no figures)."""
+        import time
         from .report import export_run
-        return export_run(self, outdir, formats=formats, report=report, figures=figures)
+        t0 = time.perf_counter()
+        files = export_run(self, outdir, formats=formats, report=False, figures=False)
+        self._finish_timing("export", time.perf_counter() - t0, files)
+        return files
+
+    def export_report(self, outdir, report: bool = True, figures: bool = True) -> Dict[str, Path]:
+        """Figures (PNG) and the self-contained HTML report.  Safe to run in a
+        background thread after export_data()."""
+        import time
+        from .report import export_run
+        t0 = time.perf_counter()
+        files = export_run(self, outdir, formats=(), report=report, figures=figures)
+        self._finish_timing("figures & report", time.perf_counter() - t0, files)
+        return {k: v for k, v in files.items() if k in ("report",) or str(v).endswith(".png")} or files
+
+    def _finish_timing(self, stage: str, seconds: float, files: Dict[str, Path]) -> None:
+        from .export import write_json
+        self.timings[stage] = seconds
+        self.provenance["timings_s"] = {k: round(v, 4) for k, v in self.timings.items()}
+        self.provenance["total_s"] = round(sum(self.timings.values()), 4)
+        if "provenance" in files:   # rewrite so it includes this stage's time
+            write_json(files["provenance"], {**self.provenance, "log": self.log})
+        try:
+            from .estimate import record_run
+            record_run(self.features, {stage: seconds})
+        except Exception:
+            pass
 
 
 def _sha256(path: Path) -> str:
@@ -96,7 +142,7 @@ def _salt_to_distance(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     out["mu"] = compute_mu(df, cfg.standardization)
     var = lc_variance(repair_blocks(salt_cov_blocks(df))[0], cfg.standardization.alpha, cfg.standardization.beta)
     s = cfg.standardization.sigma_int
-    sig_int = float(s.get("default", 0.1)) if isinstance(s, dict) else float(s)
+    sig_int = float(s.get("default", 0.1)) if isinstance(s, dict) else (0.10 if isinstance(s, str) else float(s))
     z = df["z"].to_numpy(float)
     out["mu_err"] = np.sqrt(var + sig_int ** 2 + (cfg.uncertainties.lensing_coeff * z) ** 2)
     return out
@@ -127,8 +173,11 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
     cfg = config or Config()
     log: List[str] = []
     say = lambda msg, frac=None: (log.append(msg), progress and progress(msg, frac))
+    timer = StageTimer()
 
     # 1 ---------------------------------------------------------------- load
+    _t_read = timer.stage("read")
+    _t_read.__enter__()
     loaded: List[Loaded] = []
     files: List[Path] = []
     for item in inputs:
@@ -173,9 +222,14 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
             f"could not recognise the columns of {Path(t.source).name}. Found: {list(t.df.columns)}. "
             f"Missing for level B: {missing_for(t.df, DataLevel.SALT)}; for level C: "
             f"{missing_for(t.df, DataLevel.DISTANCE)}. Use a column mapping (config 'columns').")
+    _t_read.__exit__(None, None, None)
 
     # 2 ------------------------------------------------- light-curve fitting
     lc_fits = lc_fail = None
+    n_lc = sum(len(t.lightcurves) for t in lc_tabs)
+    _t_lc = timer.stage("light-curve fit") if lc_tabs else None
+    if _t_lc:
+        _t_lc.__enter__()
     if lc_tabs:
         from .lightcurve import fit_all
         lcs = [lc for t in lc_tabs for lc in t.lightcurves]
@@ -187,6 +241,8 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
         say(f"light-curve fits: {len(lc_fits)} succeeded, {len(lc_fail)} failed", 0.7)
         if len(lc_fits):
             b_tabs.append(LoadedTable(lc_fits, DataLevel.SALT, "light-curve fits", "SALT fit"))
+    if _t_lc:
+        _t_lc.__exit__(None, None, None)
 
     # 3 ------------------------------------------------- combine to one table
     frames = []
@@ -211,7 +267,8 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
     n_input = len(df)
 
     # 4 ------------------------------------------------------------- cuts
-    kept, removed = apply_cuts(df, cfg.cuts, level)
+    with timer.stage("quality cuts"):
+        kept, removed = apply_cuts(df, cfg.cuts, level)
     say(f"quality cuts: kept {len(kept)} of {n_input}, removed {len(removed)}", 0.75)
     if len(kept) < 2:
         raise PipelineError(f"only {len(kept)} supernova(e) survive the cuts; cannot build a covariance")
@@ -241,15 +298,33 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
             say(f"ignored {m.summary()}: size does not match {n_input} input rows")
 
     # 6 ---------------------------------------------------------- covariance
-    say("building covariance matrix", 0.8)
-    cov = build_covariance(kept.drop(columns=["_row"]), level, cfg, eta_cov=eta, orig_index=orig,
-                           extra_sys=extra_sys)
-    if supplied_total is not None:
-        cov = _replace_total(cov, supplied_total, cfg)
+    from .scatter import fit_sigma_int, wants_fit
+    table_in = kept.drop(columns=["_row"])
+    build = lambda c: build_covariance(table_in, level, c, eta_cov=eta, orig_index=orig, extra_sys=extra_sys)
+    scatter = None
+    has_int_term = level is DataLevel.SALT or not cfg.uncertainties.level_c_err_is_total
+    if wants_fit(cfg) and has_int_term and supplied_total is None:
+        say("fitting intrinsic scatter per sample (chi2/dof = 1 for each sample)", 0.78)
+        with timer.stage("σ_int fit"):
+            _cfg_used, scatter, cov = fit_sigma_int(table_in, level, cfg, build)
+        cov.notes.append(scatter.summary())
+        say(scatter.summary(), 0.84)
+    else:
+        if wants_fit(cfg):
+            say("sigma_int: fit not applied - the quoted errors already include intrinsic scatter "
+                "(level C) or a supplied total matrix is used")
+        say("building covariance matrix", 0.8)
+        with timer.stage("covariance & validation"):
+            cov = build(cfg)
+            if supplied_total is not None:
+                cov = _replace_total(cov, supplied_total, cfg)
     say(f"validation: {cov.validation.summary()}", 0.85)
 
     # 7 --------------------------------------------------------------- merge
     merged = None
+    _t_merge = timer.stage("merge") if base else None
+    if _t_merge:
+        _t_merge.__enter__()
     if base:
         bt = [x for p in base for x in load(p, overrides=cfg.columns, prefer="C") if isinstance(x, LoadedTable)]
         bm = [x for p in base for x in load(p) if isinstance(x, LoadedMatrix)]
@@ -259,6 +334,8 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
         merged = merge(bt[0].df, bm[0].matrix, cov, cfg, base_label=Path(bt[0].source).stem)
         say(f"merged with base sample: {merged.n_base} + {merged.n_new} SNe; "
             f"cross terms from {merged.cross_terms or 'none'}", 0.9)
+    if _t_merge:
+        _t_merge.__exit__(None, None, None)
 
     # 8 ----------------------------------------------------------- cosmology
     cosmo = None
@@ -273,23 +350,45 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
             why = (f"only {cov.n} SNe" if cov.n < 20 else f"maximum redshift {zmax:.2f} < 0.3") + \
                   f": Ωm cannot be constrained, held at {fix}; χ²/dof still tests the error sizes"
         try:
-            cosmo = fit_cosmology(t["z"], t["mu"], cov.cov, t["zhel"] if "zhel" in t.columns else None,
-                                  model=cosmo_model, H0=cfg.fiducial.H0, fix_Om0=fix, reason=why)
+            with timer.stage("consistency check"):
+                cosmo = fit_cosmology(t["z"], t["mu"], cov.cov, t["zhel"] if "zhel" in t.columns else None,
+                                      model=cosmo_model, H0=cfg.fiducial.H0, fix_Om0=fix, reason=why)
             say(f"cosmology check: {cosmo.summary()}", 0.95)
         except Exception as e:  # never fail a run because of the sanity fit
             say(f"cosmology check skipped: {e}")
 
+    with timer.stage("provenance"):
+        hashes = [{"file": p.name, "bytes": p.stat().st_size, "sha256": _sha256(p)} for p in files if p.exists()]
+    features = {
+        "n_input": n_input, "n_used": cov.n, "n_lc": n_lc,
+        "n_base": merged.n_base if merged is not None else 0,
+        "k_sys": int(sum(len(s.vectors) if s.vectors else (1 if s.matrix is not None else 0)
+                         for s in cov.systematics if s.applied)),
+        "bytes": int(sum(h["bytes"] for h in hashes)),
+        "fit_sigma": scatter is not None, "fit_cosmo": cosmo is not None,
+    }
     prov = {
         "tool": "sncov", "version": __version__,
         "timestamp_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
         "host": platform.platform(),
         "software": _versions(),
-        "inputs": [{"file": p.name, "bytes": p.stat().st_size, "sha256": _sha256(p)} for p in files if p.exists()],
+        "inputs": hashes,
         "data_level": level.label,
         "n_input": n_input, "n_used": cov.n, "n_removed": len(removed),
+        "timings_s": {k: round(v, 4) for k, v in timer.stages.items()},
+        "build_s": round(timer.total, 4),
     }
-    say("done", 1.0)
-    return RunResult(cfg, [str(p) for p in files], level, cov, removed, lc_fits, lc_fail, merged, cosmo, prov, log)
+    if scatter is not None:
+        prov["fitted_sigma_int"] = {"per_sample": {k: round(v, 5) for k, v in scatter.values.items()},
+                                    "default": round(scatter.default, 5)}
+    say(f"built in {timer.summary()}", 1.0)
+    try:
+        from .estimate import record_run
+        record_run(features, timer.stages)
+    except Exception:
+        pass
+    return RunResult(cfg, [str(p) for p in files], level, cov, removed, lc_fits, lc_fail, merged, cosmo, prov, log,
+                     timings=dict(timer.stages), scatter_fit=scatter, features=features)
 
 
 def _replace_total(cov: CovarianceResult, M: np.ndarray, cfg: Config) -> CovarianceResult:

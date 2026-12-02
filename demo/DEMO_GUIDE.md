@@ -84,7 +84,7 @@ give the same result.)*
 > reproduced."
 
 3. Drag **`B_salt_parameters.FITRES`** into the data box. It's detected as *"SNANA FITRES · Level B · 405 rows"*.
-4. Click **Build covariance matrix**. It takes under a second. Then click **2 · Results**.
+4. Point at **⏱ Estimated time** under the Build button: "The tool estimates the build time for *this* computer with a short speed test, and it learns from every run." Click **Build covariance matrix**. The green message shows the real time next to the estimate. Then click **2 · Results**: the **Build time** tile and **Where the time went** show the breakdown.
 
 Walk down the page:
 
@@ -113,6 +113,8 @@ Walk down the page:
 
 ---
 
+**Optional, the Union3 test (2087 SNe):** load `external\union3\union3_config.yaml` in the sidebar (it ticks **Fit σ_int per sample**) and upload `external\union3\union3_salt.csv`. The estimate is about 25 s. The result shows χ²/dof ≈ 1.04 and Ωm ≈ 0.349, against UNITY's 0.356, plus the fitted scatter of all 25 samples.
+
 ## Scenario 3: distances with no header, level C (1 minute)
 
 1. **F5**, then drag **`C_distances_no_header.txt`** in.
@@ -130,7 +132,7 @@ Walk down the page:
 2. Open **"Merge with a published sample"** (right side):
    - *base table* ← `D_merge_with_pantheon\Pantheon+SH0ES.dat`
    - *base covariance* ← `D_merge_with_pantheon\Pantheon+SH0ES_STAT+SYS.cov` (33 MB, takes a few seconds to upload)
-3. **Build**. It takes **about 40 seconds**, so use the time to talk:
+3. **Build**. The estimate appears beforehand (about 15–20 s, mostly reading the 33 MB Pantheon+ matrix), so use the time to talk:
 
 > "This is the real Pantheon+ release: 1701 light curves and its published 1701 by 1701 matrix.
 > New supernovae are added, and the links between the two samples come from the systematics they
@@ -159,7 +161,7 @@ Click **3 · Downloads** → **Download everything (zip)**.
 
 | Question | Answer |
 |---|---|
-| *How do you know the matrix is right?* | Three levels of testing. Every formula is checked against an independent calculation (50 automated tests). On simulations with known truth the errors are correctly sized (pulls ~ N(0,1)) and the true Ωm is recovered. On real Pantheon+ data the published result is reproduced (Ωm 0.332 vs 0.334). |
+| *How do you know the matrix is right?* | Three levels of testing. Every formula is checked against an independent calculation (57 automated tests). On simulations with known truth the errors are correctly sized (pulls ~ N(0,1)) and the true Ωm is recovered. On real Pantheon+ data the published result is reproduced (Ωm 0.332 vs 0.334). |
 | *What if our telescope uses a format you didn't list?* | Most tables are read generically, and column names can be mapped by hand in the app or the config. A new reader is a small addition to `readers.py`. |
 | *Where do α, β, M come from?* | The defaults are Pantheon+ values. For our own data they should be fitted or set for our telescope in the config. |
 | *What do the systematics assume?* | Each systematic is a 1σ shift whose effect on every distance is recorded (the Δμ Δμᵀ method used by JLA and Pantheon+). Their sizes are in the config, and they should be set from our instrument's calibration. |

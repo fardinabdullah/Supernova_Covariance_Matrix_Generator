@@ -73,20 +73,46 @@ def cmd_build(args) -> int:
     def prog(msg, frac):
         print(f"[{'%3d' % int(100 * frac) if frac is not None else '...'}%] {msg}", flush=True)
 
+    import time
+    from .timing import format_seconds
+    formats = [f.strip() for f in args.formats.split(",") if f.strip()]
+    estimate = None
+    try:   # estimate before building (scaled to this computer, refined by earlier runs)
+        from .estimate import estimate_for_inputs
+        from .readers import load
+        from .scatter import wants_fit
+        items = [x for f in args.files for x in load(f, overrides=cfg.columns, prefer=cfg.prefer_level)]
+        base_n = 0
+        if args.base:
+            from .readers import LoadedTable
+            bt = [x for x in load(args.base[0], prefer="C") if isinstance(x, LoadedTable)]
+            base_n = len(bt[0].df) if bt else 0
+        estimate = estimate_for_inputs(items, base_n=base_n, fit_sigma=wants_fit(cfg),
+                                       fit_cosmo=not args.no_cosmo, csv="csv" in formats)
+        print(f"Estimated time: {estimate.text()}  ({estimate.basis()})", flush=True)
+    except Exception:
+        pass
+
+    t0 = time.perf_counter()
     try:
         res = run(args.files, cfg, metadata=args.meta, base=args.base, supplied_matrix=args.supplied_matrix,
                   fit_cosmo=not args.no_cosmo, cosmo_model="wCDM" if args.wcdm else "LCDM", progress=prog)
     except PipelineError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
-    formats = [f.strip() for f in args.formats.split(",") if f.strip()]
     files = res.export(args.output, formats=formats, report=not args.no_report, figures=not args.no_figures)
+    res.estimate, res.wall_seconds = estimate, time.perf_counter() - t0
     v = res.covariance.validation
     print(f"\nN = {res.covariance.n} supernovae   {v.summary()}")
     print(res.covariance.error_budget().to_string(index=False, float_format=lambda x: f"{x:.4f}"))
+    if res.scatter_fit is not None:
+        print("\n" + res.scatter_fit.summary())
     print(f"\nwrote {len(files)} products to {Path(args.output).resolve()}")
     for k, p in files.items():
         print(f"  {k:>14}: {Path(p).name}")
+    steps = " · ".join(f"{k} {format_seconds(s)}" for k, s in res.timings.items() if s >= 0.005)
+    print(f"\nDone in {format_seconds(res.wall_seconds)}"
+          + (f" (estimated {estimate.text()})" if estimate else "") + f"\n  {steps}")
     return 0 if v.passed else 1
 
 
@@ -213,7 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--base", nargs=2, metavar=("TABLE", "COV"), help="published sample to merge with")
     s.add_argument("--supplied-matrix", default="auto", choices=["auto", "total", "systematic", "ignore"])
     s.add_argument("--map", action="append", metavar="CANON=SOURCE", help="force a column mapping, e.g. z=zcmb")
-    s.add_argument("--formats", default="cov,npz,fits,csv")
+    s.add_argument("--formats", default="cov,npz,fits", help="any of cov,cov_parts,npz,fits,csv (cov_parts = stat/sys as text; csv = labelled N x N)")
     s.add_argument("--no-cuts", action="store_true"); s.add_argument("--no-cosmo", action="store_true")
     s.add_argument("--wcdm", action="store_true", help="sanity fit with flat wCDM instead of LCDM")
     s.add_argument("--no-report", action="store_true"); s.add_argument("--no-figures", action="store_true")

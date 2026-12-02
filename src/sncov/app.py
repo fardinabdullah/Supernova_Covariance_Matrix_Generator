@@ -101,8 +101,16 @@ def sidebar_config() -> Config:
         s.alpha = st.number_input("α (stretch)", value=float(s.alpha), step=0.005, format="%.4f")
         s.beta = st.number_input("β (colour)", value=float(s.beta), step=0.05, format="%.4f")
         s.M = st.number_input("M (absolute magnitude)", value=float(s.M), step=0.01, format="%.4f")
-        si = s.sigma_int if not isinstance(s.sigma_int, dict) else s.sigma_int.get("default", 0.1)
-        s.sigma_int = st.number_input("σ_int (intrinsic scatter, mag)", value=float(si), step=0.01, format="%.3f")
+        is_fit = isinstance(s.sigma_int, str)
+        fit_sig = st.checkbox("Fit σ_int per sample", value=is_fit,
+                              help="Sets each sample's intrinsic scatter so its Hubble residuals have χ²/dof = 1 "
+                                   "(standard Pantheon+/JLA practice). Use when samples differ in scatter, e.g. Union3.")
+        if fit_sig:
+            s.sigma_int = "fit"
+            st.caption("σ_int is fitted for each sample when you build.")
+        else:
+            si = s.sigma_int.get("default", 0.1) if isinstance(s.sigma_int, dict) else (0.1 if is_fit else s.sigma_int)
+            s.sigma_int = st.number_input("σ_int (intrinsic scatter, mag)", value=float(si), step=0.01, format="%.3f")
         s.gamma = st.number_input("γ host-mass step (mag, 0 = off)", value=float(s.gamma), step=0.01, format="%.3f")
         s.mass_step = st.number_input("mass-step location log M*", value=float(s.mass_step), step=0.1)
     with st.sidebar.expander("Statistical error model"):
@@ -172,6 +180,7 @@ def main():
         mpaths = _save_uploads(meta, "meta")
         overrides = dict(cfg.columns)
 
+        detected = []
         if paths:
             st.subheader("Detected inputs")
             for p in paths:
@@ -180,6 +189,7 @@ def main():
                 except Exception as e:
                     st.error(f"**{p.name}** — cannot read: {e}")
                     continue
+                detected.extend(items)
                 for it in items:
                     if isinstance(it, LoadedMatrix):
                         st.info(f"**{p.name}** — {it.fmt}: {it.matrix.shape[0]}×{it.matrix.shape[1]} matrix")
@@ -219,22 +229,63 @@ def main():
         supplied = opt1.selectbox("A supplied N×N matrix is…", ["auto", "total", "systematic", "ignore"],
                                   help="auto: total for distance tables, systematic for SALT tables")
         cosmo_model = opt2.selectbox("Consistency-check fit", ["LCDM", "wCDM", "none"], help="Fits the Hubble diagram with the matrix to test it (χ²/dof ≈ 1). Not a cosmology result.")
+        want_csv = opt1.checkbox("Also write CSV matrix", value=False,
+                                 help="N×N with SN names; large and slow for big samples. .cov, .npz and .fits are always written.")
         go_btn = opt3.button("Build covariance matrix", type="primary", disabled=not paths, width="stretch")
 
+        # ---- estimate before building (scaled to this computer, refined by earlier runs)
+        estimate = None
+        if detected:
+            from sncov.estimate import estimate_for_inputs
+            from sncov.scatter import wants_fit
+            base_n = 0
+            if base_tab is not None:
+                try:
+                    bt = [x for x in load(_save_uploads([base_tab], "base")[0], prefer="C") if isinstance(x, LoadedTable)]
+                    base_n = len(bt[0].df) if bt else 0
+                except Exception:
+                    base_n = 0
+            estimate = estimate_for_inputs(detected, base_n=base_n if base_cov is not None else 0,
+                                           fit_sigma=wants_fit(cfg), fit_cosmo=cosmo_model != "none", csv=want_csv,
+                                           report=False)   # figures/report are written in the background
+            opt3.markdown(f"<div style='font-size:14px;opacity:.85;margin-top:6px'>⏱ Estimated time: "
+                          f"<b>{estimate.text()}</b> on this computer</div>", unsafe_allow_html=True)
+            opt3.caption(estimate.basis())
+
         if go_btn:
+            import time
+            from sncov.timing import format_seconds
             bar = st.progress(0.0, text="starting")
             base = None
             if base_tab is not None and base_cov is not None:
                 base = _save_uploads([base_tab], "base") + _save_uploads([base_cov], "base")
             try:
+                t_start = time.perf_counter()
                 res = run(paths, cfg, metadata=mpaths, base=base, supplied_matrix=supplied,
                           fit_cosmo=cosmo_model != "none", cosmo_model=cosmo_model if cosmo_model != "none" else "LCDM",
-                          progress=lambda m, f: bar.progress(min(max(f or 0.0, 0.0), 1.0), text=m))
+                          progress=lambda m, f: bar.progress(min(max(f or 0.0, 0.0), 1.0) * 0.9, text=m))
                 out = _workdir() / "output"
+                old = st.session_state.get("report_thread")
+                if old is not None and old.is_alive():
+                    old.join(timeout=60)          # never delete files a previous report is writing
                 if out.exists():
                     import shutil
                     shutil.rmtree(out)
-                res.export(out)
+                bar.progress(0.93, text="writing matrices and tables")
+                res.export_data(out, formats=("cov", "npz", "fits", "csv") if want_csv else ("cov", "npz", "fits"))
+                res.estimate = estimate
+                res.wall_seconds = time.perf_counter() - t_start
+                # figures + HTML report are not needed to show results: finish them in the background
+                import threading
+
+                def _finish(r=res, o=out):
+                    try:
+                        r.export_report(o)
+                    except Exception as exc:          # reported in the Downloads tab
+                        r.report_error = str(exc)
+                th = threading.Thread(target=_finish, name="sncov-report", daemon=True)
+                th.start()
+                st.session_state.report_thread = th
                 st.session_state.result = res
                 st.session_state.outdir = str(out)
                 bar.progress(1.0, text="done")
@@ -242,7 +293,10 @@ def main():
                 if res.merged is not None:
                     nm = res.merged.n_base + res.merged.n_new
                     msg += f" and merged it with the published sample into a {nm}×{nm} matrix"
-                st.success(msg + ". Open the Results tab.")
+                took = f" in **{format_seconds(res.wall_seconds)}**"
+                if estimate is not None:
+                    took += f" (estimated {estimate.text()})"
+                st.success(msg + took + ". Open the Results tab.")
             except PipelineError as e:
                 st.error(str(e))
             except Exception as e:
@@ -258,6 +312,18 @@ def main():
         if res is None:
             st.info("Nothing to download yet.")
         else:
+            th = st.session_state.get("report_thread")
+            if th is not None and th.is_alive():
+                st.info("⏳ The figures and the HTML report are still being written in the background "
+                        "(a few seconds). Matrices and tables below are ready now.")
+                if st.button("Refresh downloads"):
+                    st.rerun()
+            elif getattr(res, "report_error", None):
+                st.warning(f"The figures/report could not be written: {res.report_error}")
+            elif "figures & report" in res.timings:
+                from sncov.timing import format_seconds
+                st.caption(f"Figures and report finished in the background in "
+                           f"{format_seconds(res.timings['figures & report'])}.")
             show_downloads(Path(st.session_state.outdir))
     with t_help:
         show_help()
@@ -270,6 +336,11 @@ def show_results(res):
              ("Median σμ (total)", f"{np.median(t['mu_err_total']):.3f}", "mag"),
              ("Condition number", f"{v.condition_number:.2e}", "λmax / λmin"),
              ("Data level", res.level.value, res.level.label.split(" - ")[-1])]
+    from sncov.timing import format_seconds
+    wall = getattr(res, "wall_seconds", None) or sum(res.timings.values())
+    est = getattr(res, "estimate", None)
+    tiles.append(("Build time", format_seconds(wall),
+                  f"estimated {est.text()}" if est is not None else "incl. writing all outputs"))
     st.markdown(
         "<style>.sncov-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:8px 0 16px}"
         ".sncov-tile{border:1px solid rgba(128,128,128,.25);border-radius:10px;padding:12px 14px}"
@@ -281,7 +352,22 @@ def show_results(res):
     if not v.passed:
         st.error(" · ".join(v.messages))
     for n in cov.notes:
-        st.caption("• " + n)
+        if not n.startswith("fitted σ_int"):
+            st.caption("• " + n)
+    with st.expander("Where the time went"):
+        rows = [{"step": k, "seconds": round(s, 3), "share": f"{100 * s / max(wall, 1e-9):.0f}%"}
+                for k, s in res.timings.items()]
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        if est is not None:
+            st.caption(f"Estimate before the run: {est.text()} ({est.breakdown()}). {est.basis()}")
+    if getattr(res, "scatter_fit", None) is not None:
+        sf = res.scatter_fit
+        with st.expander(f"Fitted intrinsic scatter per sample ({len(sf.values)} samples)", expanded=True):
+            st.caption("Each sample's σ_int is set so its Hubble residuals have χ²/dof = 1. "
+                       + (f"At the upper bound (usually outliers): {', '.join(sf.at_bound)}." if sf.at_bound else ""))
+            st.dataframe(pd.DataFrame([{"sample": k, "SNe": sf.counts.get(k, 0), "σ_int [mag]": round(v, 4)}
+                                       for k, v in sorted(sf.values.items(), key=lambda kv: -sf.counts.get(kv[0], 0))]),
+                         hide_index=True, width="stretch")
 
     order = np.argsort(t["z"].to_numpy())
     # Full-width sections (stacked) so nothing is squeezed on laptops/projectors.

@@ -19,7 +19,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 def _fig_b64(fig) -> str:
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=130, facecolor=plots.SURFACE, bbox_inches="tight")
+    fig.savefig(buf, format="png", dpi=130, facecolor=plots.SURFACE)
     plots.plt.close(fig)
     return base64.b64encode(buf.getvalue()).decode()
 
@@ -43,7 +43,7 @@ def make_figures(run: "RunResult") -> Dict[str, object]:
     return figs
 
 
-def export_run(run: "RunResult", outdir, formats: Sequence[str] = ("cov", "npz", "fits", "csv"),
+def export_run(run: "RunResult", outdir, formats: Sequence[str] = ("cov", "npz", "fits"),
                report: bool = True, figures: bool = True) -> Dict[str, Path]:
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
@@ -54,9 +54,21 @@ def export_run(run: "RunResult", outdir, formats: Sequence[str] = ("cov", "npz",
     mats = {"cov_total": cov.cov, "cov_stat": cov.cov_stat, "cov_sys": cov.cov_sys}
     comps = {f"stat_{k}": v for k, v in cov.stat_components.items()}
     comps.update({f"sys_{s.name}": s.matrix for s in cov.systematics if s.applied and s.matrix is not None})
+    # exact low-rank factors V (C = V V^T) for systematics built from shift vectors
+    vecs = {}
+    for s in cov.systematics:
+        if s.applied and s.matrix is not None and s.vectors:
+            V = np.column_stack([np.nan_to_num(v) for v in s.vectors])
+            tr = float(np.trace(V @ V.T))
+            if tr > 0:
+                V = V * np.sqrt(float(np.trace(s.matrix)) / tr)
+                if np.allclose(V @ V.T, s.matrix, rtol=1e-9, atol=1e-15):
+                    vecs[f"sys_{s.name}"] = V
+    comps = export.compact_components(comps, vecs)
 
     if "cov" in formats:
         files["cov_total"] = export.write_cov(out / "covariance_total.cov", cov.cov)
+    if "cov_parts" in formats:   # stat/sys are always inside the .npz and .fits; text copies on request
         files["cov_stat"] = export.write_cov(out / "covariance_stat.cov", cov.cov_stat)
         files["cov_sys"] = export.write_cov(out / "covariance_sys.cov", cov.cov_sys)
     if "npz" in formats:
@@ -92,7 +104,7 @@ def export_run(run: "RunResult", outdir, formats: Sequence[str] = ("cov", "npz",
         fdir.mkdir(exist_ok=True)
         for k, f in figs.items():
             buf = io.BytesIO()
-            f.savefig(buf, format="png", dpi=130, facecolor=plots.SURFACE, bbox_inches="tight")
+            f.savefig(buf, format="png", dpi=130, facecolor=plots.SURFACE)
             (fdir / f"{k}.png").write_bytes(buf.getvalue())
             imgs[k] = base64.b64encode(buf.getvalue()).decode()
             plots.plt.close(f)
@@ -122,6 +134,16 @@ def _table(df: pd.DataFrame, max_rows: int = 200, floatfmt: str = "{:.5g}") -> s
         rows.append("<tr>" + "".join(cells) + "</tr>")
     more = f"<p class='muted'>showing {max_rows} of {len(df)} rows</p>" if len(df) > max_rows else ""
     return f"<div class='tw'><table><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>{more}"
+
+
+def _timing_line(run) -> str:
+    from .timing import format_seconds
+    total = sum(run.timings.values())
+    est = getattr(run, "estimate", None)
+    line = f"Total {format_seconds(total)} on {run.provenance.get('host', 'this computer')}"
+    if est is not None:
+        line += f"; estimated beforehand: {est.text()}"
+    return line + ". The figures and this report are timed up to the moment they started being written."
 
 
 def render_html(run: "RunResult", imgs: Dict[str, str]) -> str:
@@ -201,6 +223,7 @@ pre{{background:var(--panel);border:1px solid var(--line);border-radius:8px;padd
 <h2>Quality cuts</h2><p>{prov.get('n_input')} input rows, {prov.get('n_removed')} removed.</p>{_table(run.removed)}
 <h2>Duplicate supernovae</h2>{('<ul>' + dups + '</ul>') if dups else "<p class='muted'>none</p>"}
 <h2>Notes</h2><ul>{notes or '<li>none</li>'}</ul>
+<h2>Run time</h2><p>{html.escape(_timing_line(run))}</p>{_table(pd.DataFrame([{"step": k, "seconds": round(v, 3)} for k, v in run.timings.items()]))}
 <h2>Provenance</h2><h3 class="muted">Inputs</h3>{_table(inputs)}<h3 class="muted">Software</h3>{_table(sw)}
 <h2>Run log</h2><pre>{log}</pre>
 <h2>Configuration</h2><pre>{cfg}</pre>

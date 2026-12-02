@@ -20,3 +20,10 @@ def salt_csv(tmp_path, salt_df):
     p = tmp_path / "salt.csv"
     salt_df.to_csv(p, index=False)
     return p
+
+
+@pytest.fixture(autouse=True)
+def _isolated_timing_history(tmp_path, monkeypatch):
+    """Never let tests write into the user's real ~/.sncov timing history."""
+    import sncov.estimate as est
+    monkeypatch.setattr(est, "_HISTORY_FILE", tmp_path / "timing_history.json")

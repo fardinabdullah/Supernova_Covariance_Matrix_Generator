@@ -16,9 +16,22 @@ def test_run_level_b_and_export(tmp_path, salt_csv):
     assert res.level is sncov.DataLevel.SALT
     assert res.covariance.validation.passed
     assert res.cosmology is not None and abs(res.cosmology.params["Om0"] - 0.3) < 0.1
-    files = res.export(tmp_path / "out")
-    for k in ("cov_total", "npz", "fits", "csv", "report", "provenance", "config", "table"):
+    files = res.export(tmp_path / "out", formats=("cov", "cov_parts", "npz", "fits", "csv"))
+    for k in ("cov_total", "cov_stat", "cov_sys", "npz", "fits", "csv", "report", "provenance", "config", "table"):
         assert files[k].exists()
+    # defaults: the large optional text files are not written, the compact formats are
+    dflt = res.export(tmp_path / "dflt")
+    assert "csv" not in dflt and "cov_stat" not in dflt and dflt["npz"].exists()
+    z = np.load(dflt["npz"])
+    assert "cov_stat" in z and "cov_sys" in z
+    # components stored compactly but exactly
+    diag_keys = [k for k in z.files if k.endswith("_diag")]
+    assert diag_keys, z.files
+    vec_keys = [k for k in z.files if k.endswith("_vectors")]
+    for k in vec_keys:
+        name = k[: -len("_vectors")]
+        s_ = next(s for s in res.covariance.systematics if f"sys_{s.name}" == name)
+        np.testing.assert_allclose(z[k] @ z[k].T, s_.matrix, atol=1e-14)
     m = load(files["cov_total"])[0].matrix
     np.testing.assert_allclose(m, res.covariance.cov, rtol=1e-9)
     prov = (tmp_path / "out" / "provenance.json").read_text()

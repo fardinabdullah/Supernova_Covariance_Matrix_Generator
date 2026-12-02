@@ -71,6 +71,8 @@ class CovarianceResult:
 
 def _sigma_int(df: pd.DataFrame, sigma_int) -> np.ndarray:
     n = len(df)
+    if isinstance(sigma_int, str):          # "fit" before fitting: neutral starting value
+        return np.full(n, 0.10)
     if isinstance(sigma_int, dict):
         default = float(sigma_int.get("default", 0.1))
         if "survey" not in df.columns:

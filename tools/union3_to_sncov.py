@@ -96,7 +96,8 @@ CONFIG = """# sncov configuration for the Union3 UNITY inputs (written by union3
 standardization:
   alpha: {alpha}
   beta: {beta}
-  sigma_int: {sigma_int}       # UNITY fits sigma_int per sample; one global value here
+  sigma_int: fit               # per-sample intrinsic scatter, like UNITY (chi2/dof = 1 per sample)
+  sigma_int_bounds: [0.01, 0.3] # UNITY's prior range
   use_biascor: false
 uncertainties:
   sigma_vpec_kms: 0.0          # already in the per-SN covariance

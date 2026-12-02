@@ -76,10 +76,10 @@ come from the light-curve file header, a `z` column, or a separate metadata tabl
 
 | File | Content |
 |---|---|
-| `covariance_total.cov`, `_stat.cov`, `_sys.cov` | Pantheon/SNANA-format matrices (first line N) |
-| `covariance.npz` | total, stat, sys and **every component** separately, plus names, z, μ |
+| `covariance_total.cov` | Pantheon/SNANA-format matrix (first line N); `_stat.cov` / `_sys.cov` with `--formats ...,cov_parts` |
+| `covariance.npz` | total, stat, sys and every component (diagonal ones as `_diag`, low-rank systematics as exact `_vectors` V with C = VVᵀ), plus names, z, μ |
 | `covariance.fits` | same, as FITS image HDUs + a `SNTABLE` binary table |
-| `covariance_total.csv` | labelled N × N matrix |
+| `covariance_total.csv` | labelled N × N matrix (optional: `--formats ...,csv`) |
 | `hubble_table.csv` | per-SN z, μ, σμ (stat / sys / total) and all inputs |
 | `error_budget.csv` | RMS contribution of every statistical and systematic term |
 | `validation.json` | symmetry, eigenvalues, condition number, Cholesky, repairs |
@@ -110,6 +110,11 @@ come from the light-curve file header, a `z` column, or a separate metadata tabl
   as an annotated heatmap in the web app or with `sncov view` on the command line.
 - **Consistency check**: a flat ΛCDM or wCDM fit with the full matrix. This tests the matrix, not the
   cosmology: χ²/dof ≈ 1 means the error sizes are right; the app warns when it is far from 1 or Ωm is implausible.
+- **Per-sample intrinsic scatter fitting** (`sigma_int: fit`): each sample's σ_int is set so its Hubble
+  residuals have χ²/dof = 1 (Pantheon+/JLA practice); fitted values are reported and saved in provenance.
+- **Build time, before and after**: an estimate is shown before building, scaled to *this* computer by a
+  short speed test and refined from earlier runs (stored locally in `~/.sncov/timing_history.json`);
+  every run reports how long it took, step by step, in the app, the CLI, the report and `provenance.json`.
 - **Reproducibility**: config + checksums + versions saved with every product.
 
 ## Configuration
@@ -127,7 +132,7 @@ systematics:
 
 ## Validation of the tool itself
 
-`pytest` runs 52 tests, including:
+`pytest` runs 57 tests, including:
 - column mapping for real catalogue layouts (Pantheon+, JLA, DES), every reader;
 - analytic checks (distance modulus vs. astropy, dμ/dz vs. numerical derivative, the
   Tripp-relation variance vs. the explicit formula, JLA-style 3N propagation, x0→mB Jacobian);
