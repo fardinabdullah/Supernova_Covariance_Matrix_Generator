@@ -48,6 +48,9 @@ from .schema import (
 
 PathLike = Union[str, os.PathLike]
 
+#: SNANA metadata that is only meaningful when positive (-9 = undefined)
+_SNANA_POSITIVE = {"z", "zhel", "host_logmass", "vpec_err", "t0_guess"}
+
 #: SNANA FLUXCAL convention: mag = 27.5 - 2.5 log10(FLUXCAL)
 SNANA_ZP = 27.5
 
@@ -134,6 +137,9 @@ def _read_text(path: Path) -> str:
 def _split(line: str, sep: Optional[str]) -> List[str]:
     if sep is None:
         return line.split()
+    if '"' in line:                       # quoted fields may contain the separator
+        import csv
+        return [t.strip() for t in next(csv.reader([line], delimiter=sep, skipinitialspace=True))]
     return [t.strip() for t in line.split(sep)]
 
 
@@ -210,11 +216,15 @@ def _parse_snana_lc(text: str, source: str) -> LightCurve:
     for key, canon in [("REDSHIFT_HELIO", "zhel"), ("REDSHIFT_FINAL", "z"), ("REDSHIFT_CMB", "z"),
                        ("REDSHIFT_FINAL_ERR", "zerr"), ("REDSHIFT_HELIO_ERR", "zhel_err"),
                        ("MWEBV", "mwebv"), ("RA", "ra"), ("DECL", "dec"), ("DEC", "dec"),
-                       ("SURVEY", "survey"), ("HOSTGAL_LOGMASS", "host_logmass"),
-                       ("HOST_LOGMASS", "host_logmass"), ("PEAKMJD", "t0_guess")]:
+                       ("SUBSURVEY", "survey"), ("SURVEY", "survey"), ("HOSTGAL_LOGMASS", "host_logmass"),
+                       ("HOST_LOGMASS", "host_logmass"), ("VPEC_ERR", "vpec_err"), ("PEAKMJD", "t0_guess"),
+                       ("SEARCH_PEAKMJD", "t0_guess")]:
         if key in meta and canon not in m2:
             v = meta[key]
-            m2[canon] = float(v) if _is_num(v) else v
+            val = float(v) if _is_num(v) else v
+            if canon in _SNANA_POSITIVE and isinstance(val, float) and val <= 0:
+                continue                      # SNANA writes -9 for "undefined"
+            m2[canon] = val
     name = str(meta.get("SNID", meta.get("CID", Path(source).stem)))
     if "zp" not in phot.columns and "flux" in phot.columns:
         phot["zp"] = SNANA_ZP
@@ -306,11 +316,14 @@ def _parse_delimited(text: str) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Light-curve assembly
 # ---------------------------------------------------------------------------
-_META_COLS = ["z", "zhel", "zerr", "mwebv", "ra", "dec", "survey", "host_logmass", "host_logmass_err"]
+_META_COLS = ["z", "zhel", "zerr", "vpec_err", "mwebv", "ra", "dec", "survey", "host_logmass", "host_logmass_err"]
 
 
-def _standardize_phot(df: pd.DataFrame, default_zpsys: str = "ab") -> pd.DataFrame:
-    """Return time, band, flux, fluxerr, zp, zpsys (fluxes derived from mags if needed)."""
+def _standardize_phot(df: pd.DataFrame, default_zpsys: str = "") -> pd.DataFrame:
+    """Return time, band, flux, fluxerr, zp, zpsys (fluxes derived from mags if needed).
+
+    zpsys "" means the file does not state a magnitude system; the fitter then
+    uses lightcurve.band_zpsys / lightcurve.zpsys."""
     out = pd.DataFrame({"time": pd.to_numeric(df["time"], errors="coerce"),
                         "band": df["band"].astype(str).str.strip()})
     if "flux" in df.columns and "fluxerr" in df.columns:
@@ -412,8 +425,14 @@ def _load_snana_fits(head: Path, phot: Path) -> LoadedTable:
         H = hh[1].data
         P = ph[1].data
         hcols = {c.upper(): c for c in H.columns.names}
-        pdf = pd.DataFrame({c: np.asarray(P[c]).astype(str) if P[c].dtype.kind in "SU" else np.asarray(P[c])
-                            for c in P.columns.names if np.asarray(P[c]).ndim == 1})
+        def _native(a):
+            # FITS stores numbers big-endian; pandas cannot sort/index those
+            a = np.asarray(a)
+            if a.dtype.kind in "SU":
+                return np.char.strip(a.astype(str))
+            return a.astype(a.dtype.newbyteorder("=")) if a.dtype.byteorder not in ("=", "|") else a
+
+        pdf = pd.DataFrame({c: _native(P[c]) for c in P.columns.names if np.asarray(P[c]).ndim == 1})
         pdf = canonicalize(pdf)
         lcs: List[LightCurve] = []
         for row in H:
@@ -424,9 +443,19 @@ def _load_snana_fits(head: Path, phot: Path) -> LoadedTable:
             meta: Dict[str, Any] = {}
             for key, canon in [("REDSHIFT_HELIO", "zhel"), ("REDSHIFT_FINAL", "z"), ("MWEBV", "mwebv"),
                                ("RA", "ra"), ("DEC", "dec"), ("DECL", "dec"), ("REDSHIFT_FINAL_ERR", "zerr"),
-                               ("HOSTGAL_LOGMASS", "host_logmass")]:
+                               ("HOSTGAL_LOGMASS", "host_logmass"), ("VPEC_ERR", "vpec_err")]:
                 if key in hcols and canon not in meta:
-                    meta[canon] = float(row[hcols[key]])
+                    val = float(row[hcols[key]])
+                    if canon in _SNANA_POSITIVE and val <= 0:
+                        continue              # SNANA writes -9 for "undefined"
+                    meta[canon] = val
+            for key in ("SUBSURVEY", "SURVEY"):
+                if key in hcols:
+                    v = row[hcols[key]]
+                    v = v.decode() if isinstance(v, bytes) else str(v)
+                    if v.strip():
+                        meta["survey"] = v.strip()
+                        break
             snid = row[hcols["SNID"]]
             snid = snid.decode().strip() if isinstance(snid, bytes) else str(snid).strip()
             lcs.append(LightCurve(name=snid, data=_standardize_phot(seg), meta=meta))

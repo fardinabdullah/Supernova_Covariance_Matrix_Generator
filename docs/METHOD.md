@@ -77,6 +77,11 @@ bandpass. For each supernova `fit_one()` does the following:
 
   The same Jacobian is applied by `standardize.ensure_mb()` when a level-B table gives x₀
   instead of m_B.
+   sncosmo fits are first put on SNANA's scale: SNANA's SALT model files carry `MAG_OFFSET: 0.27`, so
+   x₀(SNANA) = x₀(sncosmo) · 10^(0.4·0.27) and m_B is 0.27 mag brighter (`snana_mag_offset`; errors on m_B are
+   unchanged). Without this, fitted m_B was 0.25–0.32 mag fainter than Pantheon+'s for the same supernovae.
+   Each filter's magnitude system comes from `band_zpsys`, then the file, then `zpsys`. Bands outside
+   rest-frame 3000–8000 Å (`rest_wave_range`) are not used.
 5. Records χ², the number of degrees of freedom, and the fit probability
    P = 1 − F_χ²(χ², ndof).
 
@@ -321,7 +326,9 @@ Per-SN covariance repair and per-SN `VPECERR` support were added at the same tim
 
 Every stage is timed (`StageTimer`). Before a run, the time of each stage is predicted as
 
-  t_stage = machine_factor × correction_stage × (a + b·N + c·N² + d·N³ + e·bytes + f·N_lightcurves)
+  t_stage = machine_factor × correction_stage × (a + b·N + c·N² + d·N³ + e·bytes)
+
+(light-curve fitting instead costs (a·N_lightcurves + b·N_points) / workers + start-up)
 
 * the coefficients were fitted by relative least squares to pipeline timings at N = 250 … 2000 (N² terms:
   filling matrices and text output; N³ terms: eigen-decompositions and Cholesky factorisations);

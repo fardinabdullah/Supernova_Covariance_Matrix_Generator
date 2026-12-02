@@ -128,11 +128,16 @@ def _attach_metadata(lcs: List[LightCurve], meta: pd.DataFrame) -> int:
         row = m.loc[key]
         if isinstance(row, pd.DataFrame):
             row = row.iloc[0]
-        for col in ("z", "zhel", "zerr", "mwebv", "ra", "dec", "survey", "host_logmass", "host_logmass_err"):
+        for col in ("z", "zhel", "zerr", "vpec_err", "mwebv", "ra", "dec", "survey", "host_logmass", "host_logmass_err"):
             if col in row.index and col not in lc.meta and pd.notna(row[col]):
                 lc.meta[col] = row[col]
         n += 1
     return n
+
+
+def _lc_workers(cfg: Config, n_lc: int) -> int:
+    from .lightcurve import n_workers
+    return n_workers(cfg.lightcurve, n_lc) if n_lc else 1
 
 
 def _salt_to_distance(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
@@ -227,6 +232,7 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
     # 2 ------------------------------------------------- light-curve fitting
     lc_fits = lc_fail = None
     n_lc = sum(len(t.lightcurves) for t in lc_tabs)
+    n_points = sum(len(lc.data) for t in lc_tabs for lc in t.lightcurves)
     _t_lc = timer.stage("light-curve fit") if lc_tabs else None
     if _t_lc:
         _t_lc.__enter__()
@@ -360,7 +366,8 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
     with timer.stage("provenance"):
         hashes = [{"file": p.name, "bytes": p.stat().st_size, "sha256": _sha256(p)} for p in files if p.exists()]
     features = {
-        "n_input": n_input, "n_used": cov.n, "n_lc": n_lc,
+        "n_input": n_input, "n_used": cov.n, "n_lc": n_lc, "n_points": n_points,
+        "n_workers": _lc_workers(cfg, n_lc),
         "n_base": merged.n_base if merged is not None else 0,
         "k_sys": int(sum(len(s.vectors) if s.vectors else (1 if s.matrix is not None else 0)
                          for s in cov.systematics if s.applied)),

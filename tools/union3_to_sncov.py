@@ -158,7 +158,7 @@ def main(argv):
     np.savez_compressed(out / "union3_calib_derivs.npz", d_eta=D, names=np.array(calib))
 
     (out / "union3_config.yaml").write_text(CONFIG.format(
-        alpha=0.148, beta=3.112, sigma_int=0.10, derivs=(out / "union3_calib_derivs.npz").as_posix(),
+        alpha=0.148, beta=3.112, sigma_int=0.10, derivs=(out / "union3_calib_derivs.npz").resolve().as_posix(),
         k=len(calib)), encoding="utf-8")
 
     print(f"supernovae: {n}   samples: {len(names_s)}   systematics (derivative columns): {len(calib)}")

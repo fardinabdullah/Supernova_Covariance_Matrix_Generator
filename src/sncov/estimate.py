@@ -33,7 +33,7 @@ CALIBRATION: Dict[str, Dict[str, float]] = {
     # fitted (relative least squares) to pipeline timings at N = 250 ... 2000, plus
     # direct timings of merge (401 + 1701 SNe) and SALT3 light-curve fits
     "read":                    {"const": 0.10, "per_byte": 5.0e-7},
-    "light-curve fit":         {"const": 0.30, "per_lc": 0.55},
+    "light-curve fit":         {"per_lc": 0.21, "per_point": 0.0131, "startup": 6.0},  # work / workers + start-up
     "quality cuts":            {"const": 0.01, "per_n": 1e-5},
     "covariance & validation": {"const": 0.0825, "n2": 8.33e-8, "n3": 3.15e-10},
     "σ_int fit":               {"per_n": 1.38e-3, "n2": 2.27e-6},
@@ -74,6 +74,15 @@ def machine_factor() -> float:
     return float(np.clip(_probe_cache / PROBE_REFERENCE_S, 0.2, 20.0))
 
 
+#: history key per stage; bump when a stage's cost formula changes so that
+#: corrections learned for the old formula are not applied to the new one
+_HISTORY_KEY = {"light-curve fit": "light-curve fit v2"}
+
+
+def _hkey(stage: str) -> str:
+    return _HISTORY_KEY.get(stage, stage)
+
+
 def _load_history() -> Dict[str, float]:
     try:
         return {k: float(v) for k, v in json.loads(_HISTORY_FILE.read_text(encoding="utf-8")).items()}
@@ -102,7 +111,11 @@ def _stage_sizes(features: Dict) -> Dict[str, float]:
     b = float(features.get("bytes", 0))
     out = {"read": _stage_cost("read", n, n_bytes=b)}
     if features.get("n_lc"):
-        out["light-curve fit"] = _stage_cost("light-curve fit", n, n_lc=features["n_lc"])
+        # fit time grows with the number of photometric points, shared between workers
+        c = CALIBRATION["light-curve fit"]
+        w = max(1, int(features.get("n_workers", 1)))
+        work = c["per_lc"] * features["n_lc"] + c["per_point"] * features.get("n_points", 60 * features["n_lc"])
+        out["light-curve fit"] = work / w + (c["startup"] if w > 1 else 0.3)
     out["quality cuts"] = _stage_cost("quality cuts", n)
     if features.get("fit_sigma"):
         out["σ_int fit"] = _stage_cost("σ_int fit", n)
@@ -155,17 +168,19 @@ class RuntimeEstimate:
 
 def estimate_runtime(n: int, n_lc: int = 0, n_base: int = 0, n_bytes: int = 0,
                      fit_sigma: bool = False, fit_cosmo: bool = True, export: bool = True,
-                     csv: bool = False, cov_parts: bool = False, report: bool = True) -> RuntimeEstimate:
+                     csv: bool = False, cov_parts: bool = False, report: bool = True,
+                     n_points: Optional[int] = None, n_workers: int = 1) -> RuntimeEstimate:
     """Estimate the wall-clock time of a run on *this* computer.
 
     ``report=False`` leaves out the figures and HTML report (the web app writes
     them in the background after showing the results)."""
     feats = dict(n_input=n, n_used=n, n_lc=n_lc, n_base=n_base, bytes=n_bytes, fit_sigma=fit_sigma,
-                 fit_cosmo=fit_cosmo, export=export, csv=csv, cov_parts=cov_parts, report=report)
+                 fit_cosmo=fit_cosmo, export=export, csv=csv, cov_parts=cov_parts, report=report,
+                 n_workers=n_workers, n_points=60 * n_lc if n_points is None else n_points)
     mf = machine_factor()
     hist = _load_history()
-    stages = {k: v * mf * hist.get(k, 1.0) for k, v in _stage_sizes(feats).items()}
-    learned = sum(1 for k in stages if k in hist)
+    stages = {k: v * mf * hist.get(_hkey(k), 1.0) for k, v in _stage_sizes(feats).items()}
+    learned = sum(1 for k in stages if _hkey(k) in hist)
     return RuntimeEstimate(float(sum(stages.values())), stages, mf, learned, feats)
 
 
@@ -181,21 +196,26 @@ def record_run(features: Dict, actual: Dict[str, float]) -> None:
         if p <= 1e-3 or t <= 0:
             continue
         ratio = float(np.clip(t / p, 0.1, 10.0))
-        hist[k] = (1 - _EMA) * hist.get(k, 1.0) + _EMA * ratio if k in hist else ratio
+        h = _hkey(k)
+        hist[h] = (1 - _EMA) * hist[h] + _EMA * ratio if h in hist else ratio
     _save_history(hist)
 
 
 def estimate_for_inputs(loaded, base_n: int = 0, fit_sigma: bool = False, fit_cosmo: bool = True,
-                        csv: bool = False, cov_parts: bool = False, report: bool = True) -> RuntimeEstimate:
+                        csv: bool = False, cov_parts: bool = False, report: bool = True,
+                        lc_cfg=None) -> RuntimeEstimate:
     """Estimate from already-loaded inputs (as shown in the web app before building)."""
     from .readers import LoadedTable
     from .schema import DataLevel
-    n = n_lc = 0
+    from .config import LightCurveFit
+    from .lightcurve import n_workers
+    n = n_lc = n_points = 0
     n_bytes = 0
     for it in loaded:
         if isinstance(it, LoadedTable):
             if it.level is DataLevel.LIGHTCURVE:
                 n_lc += len(it.lightcurves)
+                n_points += sum(len(lc.data) for lc in it.lightcurves)
                 n += len(it.lightcurves)
             elif it.level in (DataLevel.SALT, DataLevel.DISTANCE):
                 n += len(it.df)
@@ -204,4 +224,5 @@ def estimate_for_inputs(loaded, base_n: int = 0, fit_sigma: bool = False, fit_co
         except Exception:
             pass
     return estimate_runtime(n, n_lc=n_lc, n_base=base_n, n_bytes=n_bytes, fit_sigma=fit_sigma,
-                            fit_cosmo=fit_cosmo, csv=csv, cov_parts=cov_parts, report=report)
+                            fit_cosmo=fit_cosmo, csv=csv, cov_parts=cov_parts, report=report,
+                            n_points=n_points, n_workers=n_workers(lc_cfg or LightCurveFit(), n_lc))

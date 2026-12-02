@@ -36,7 +36,11 @@ def test_estimate_scales_and_learns():
     small = est.estimate_runtime(100)
     big = est.estimate_runtime(3000)
     assert 0 < small.total < big.total
-    assert est.estimate_runtime(100, n_lc=100).total > small.total + 10   # light-curve fitting dominates
+    lc = est.estimate_runtime(100, n_lc=100, n_points=6000)
+    dense = est.estimate_runtime(100, n_lc=100, n_points=60000)
+    par = est.estimate_runtime(100, n_lc=100, n_points=60000, n_workers=4)
+    assert small.total < lc.total < dense.total          # cost follows the number of points ...
+    assert par.total < dense.total / 2                   # ... and is shared between workers
     assert small.learned_stages == 0 and "under a second" != big.text()
     # a run that took 3x the prediction pulls the next estimate up for that stage
     feats = small.features

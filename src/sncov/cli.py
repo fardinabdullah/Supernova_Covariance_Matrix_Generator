@@ -88,7 +88,7 @@ def cmd_build(args) -> int:
             bt = [x for x in load(args.base[0], prefer="C") if isinstance(x, LoadedTable)]
             base_n = len(bt[0].df) if bt else 0
         estimate = estimate_for_inputs(items, base_n=base_n, fit_sigma=wants_fit(cfg),
-                                       fit_cosmo=not args.no_cosmo, csv="csv" in formats)
+                                       fit_cosmo=not args.no_cosmo, csv="csv" in formats, lc_cfg=cfg.lightcurve)
         print(f"Estimated time: {estimate.text()}  ({estimate.basis()})", flush=True)
     except Exception:
         pass

@@ -82,12 +82,23 @@ class LightCurveFit:
     model: str = "salt3"            # sncosmo source name (salt3, salt2, salt3-nir, ...)
     band_map: Dict[str, str] = field(default_factory=dict)   # raw band -> sncosmo bandpass
     band_prefix: str = "sdss"       # used for single-letter ugriz bands not in band_map
-    zpsys: str = "ab"
+    zpsys: str = "ab"               # magnitude system for data that does not state one
+    # per-filter magnitude system, raw band name or wildcard -> sncosmo magsystem,
+    # e.g. {"CSP-*": "csp", "CFA*": "vega2"}; SNANA FLUXCAL is in each survey's own system
+    band_zpsys: Dict[str, str] = field(default_factory=dict)
+    # SNANA's SALT2/SALT3 models carry MAG_OFFSET = 0.27 mag relative to sncosmo/snfit.
+    # Fitted x0 and mB are put on the SNANA scale (Pantheon+, DES, M = -19.253);
+    # set 0 for the sncosmo/snfit scale (JLA, M = -19.05)
+    snana_mag_offset: float = 0.27
+    n_jobs: int = 0                 # parallel light-curve fits: 0 = all cores but one, 1 = serial
     mw_dust: bool = True            # apply Milky Way CCM89 dust using MWEBV
     r_v: float = 3.1
     x1_bounds: List[float] = field(default_factory=lambda: [-5.0, 5.0])
     c_bounds: List[float] = field(default_factory=lambda: [-0.5, 1.0])
     phase_range: List[float] = field(default_factory=lambda: [-15.0, 45.0])
+    # keep bands whose effective wavelength / (1+z) lies in this range [Angstrom];
+    # SALT is poorly constrained outside it (DES-SN5YR uses about 3500-8000)
+    rest_wave_range: List[float] = field(default_factory=lambda: [3000.0, 8000.0])
     min_points: int = 5
     min_bands: int = 2
 
@@ -159,8 +170,26 @@ def _build(cls, data: Dict[str, Any], where: str):
         if is_dataclass(sub):
             kwargs[name] = _build(type(sub), val or {}, f"{where}.{name}")
         else:
-            kwargs[name] = val
+            # fields whose declared type allows text (e.g. sigma_int: "fit") are left as given
+            kwargs[name] = val if "str" in str(f.type) else _coerce(val, sub, f"{where}.{name}")
     return cls(**kwargs)
+
+
+def _coerce(val: Any, default: Any, where: str) -> Any:
+    """Match the type of numeric settings to their defaults.
+
+    PyYAML reads e.g. ``1.0e9`` (no sign in the exponent) as *text*; without
+    this a numeric cut would silently compare numbers with a string."""
+    if isinstance(default, bool) or isinstance(val, bool):
+        return val
+    if isinstance(default, (int, float)) and isinstance(val, str):
+        try:
+            return type(default)(float(val)) if isinstance(default, int) and float(val).is_integer() else float(val)
+        except ValueError:
+            raise ValueError(f"{where}: expected a number, got {val!r}") from None
+    if isinstance(default, list) and isinstance(val, list) and default and isinstance(default[0], (int, float)):
+        return [float(v) if isinstance(v, str) else v for v in val]
+    return val
 
 
 def default_config() -> Config:

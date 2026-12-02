@@ -48,12 +48,16 @@ lightcurve:                   # only used for raw photometry (level A)
   model: salt3                # sncosmo source: salt3, salt2, salt3-nir, ...
   band_map: {}                # e.g. {g: desg, r: desr}  or  {B: bessellb}
   band_prefix: sdss           # single-letter ugriz bands become <prefix><band>
-  zpsys: ab
+  zpsys: ab                   # magnitude system when the data does not state one
+  band_zpsys: {}              # per filter (wildcards allowed), e.g. {"CSP-*": csp, "CFA*": vega2}
+  snana_mag_offset: 0.27      # put sncosmo fits on the SNANA magnitude scale (Pantheon+, DES); 0 = sncosmo/JLA scale
+  n_jobs: 0                   # parallel fits: 0 = all cores but one, 1 = serial
   mw_dust: true               # Milky Way CCM89 extinction from MWEBV
   r_v: 3.1
   x1_bounds: [-5.0, 5.0]
   c_bounds: [-0.5, 1.0]
   phase_range: [-15.0, 45.0]  # rest-frame days used in the final fit
+  rest_wave_range: [3000.0, 8000.0]  # rest-frame effective wavelength of usable bands [Angstrom]
   min_points: 5
   min_bands: 2
 

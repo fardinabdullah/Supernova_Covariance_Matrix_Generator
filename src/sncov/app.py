@@ -247,7 +247,7 @@ def main():
                     base_n = 0
             estimate = estimate_for_inputs(detected, base_n=base_n if base_cov is not None else 0,
                                            fit_sigma=wants_fit(cfg), fit_cosmo=cosmo_model != "none", csv=want_csv,
-                                           report=False)   # figures/report are written in the background
+                                           lc_cfg=cfg.lightcurve, report=False)   # figures/report are written in the background
             opt3.markdown(f"<div style='font-size:14px;opacity:.85;margin-top:6px'>⏱ Estimated time: "
                           f"<b>{estimate.text()}</b> on this computer</div>", unsafe_allow_html=True)
             opt3.caption(estimate.basis())
@@ -625,4 +625,7 @@ Column names are recognised automatically (`zHD`/`zcmb`/`z`, `MU`/`mu`, `mBERR`/
 """)
 
 
-main()
+# Streamlit runs this file as "__main__".  Parallel light-curve workers re-import it
+# under another name on Windows/macOS and must not render the page.
+if __name__ == "__main__":
+    main()

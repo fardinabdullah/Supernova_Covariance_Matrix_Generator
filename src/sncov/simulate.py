@@ -97,7 +97,7 @@ def simulate_lightcurves(n: int = 5, model: str = "salt3", bands=("sdssg", "sdss
         t0 = 60000.0 + 10 * i
         mu = float(distance_modulus([z], None, H0, Om0)[0])
         mb = mu + M - alpha * x1 + beta * c + rng.normal(0, sigma_int)   # real SNe scatter ~0.1 mag
-        x0 = 10 ** (-0.4 * (mb - 10.635))
+        x0 = 10 ** (-0.4 * (mb + 0.27 - 10.635))   # mb is on the SNANA scale, sncosmo is 0.27 mag fainter
         mdl.set(z=z, t0=t0, x0=x0, x1=x1, c=c)
         times = t0 + np.arange(-12, 40, 3.0) * (1 + z)
         for b in bands:

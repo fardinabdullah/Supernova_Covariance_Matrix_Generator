@@ -71,6 +71,9 @@ yourself: `--map z=my_redshift` (CLI), the column selectors (web app), or
 come from the light-curve file header, a `z` column, or a separate metadata table
 (`--meta targets.csv`). Map your filter names with `lightcurve.band_map`
 (e.g. `{g: desg, r: desr}`) or pick a `band_prefix` (`sdss`, `des`, `lsst`, `ztf`, …).
+If your fluxes are not AB, set the magnitude system with `lightcurve.zpsys`, or per filter with `band_zpsys`
+(wildcards allowed, e.g. `{"CSP-*": csp, "CFA*": vega2}`): the wrong system biases colours and inflates the scatter.
+Fits run in parallel on all cores but one (`n_jobs`), and m_B is reported on the SNANA scale (`snana_mag_offset`).
 
 ## What comes out
 
@@ -132,7 +135,7 @@ systematics:
 
 ## Validation of the tool itself
 
-`pytest` runs 57 tests, including:
+`pytest` runs 66 tests, including:
 - column mapping for real catalogue layouts (Pantheon+, JLA, DES), every reader;
 - analytic checks (distance modulus vs. astropy, dμ/dz vs. numerical derivative, the
   Tripp-relation variance vs. the explicit formula, JLA-style 3N propagation, x0→mB Jacobian);

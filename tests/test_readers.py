@@ -167,3 +167,34 @@ def test_magnitudes_converted_to_flux(tmp_path):
     lc = t.lightcurves[0]
     np.testing.assert_allclose(lc.data["flux"], 10 ** (-0.4 * (np.array([20.0, 21.0, 22.0]) - 27.5)))
     np.testing.assert_allclose(lc.data["fluxerr"] / lc.data["flux"], 0.4 * np.log(10) * np.array([0.05, 0.05, 0.1]))
+
+
+def test_snana_fits_head_phot_big_endian(tmp_path):
+    """Real SNANA FITS files are big-endian; pandas cannot sort those (DES-SN5YR LOWZ)."""
+    from astropy.table import Table
+    phot = Table({"MJD": np.array([60000.0, 60002.0, 60001.0, 60010.0, 60011.0]),
+                  "BAND": np.array(["CSP-B/e", "CSP-B/e", "CSP-g/b", "CSP-g/b", "CSP-B/e"]),
+                  "FLUXCAL": np.array([100.0, 120.0, 90.0, 80.0, 70.0]),
+                  "FLUXCALERR": np.array([5.0, 5.0, 4.0, 4.0, 4.0])})
+    head = Table({"SNID": np.array(["SNA", "SNB"]), "PTROBS_MIN": np.array([1, 4]), "PTROBS_MAX": np.array([3, 5]),
+                  "REDSHIFT_HELIO": np.array([0.02, 0.03]), "REDSHIFT_FINAL": np.array([0.021, 0.031]),
+                  "MWEBV": np.array([0.01, 0.02])})
+    head.write(tmp_path / "X_HEAD.FITS")
+    phot.write(tmp_path / "X_PHOT.FITS")
+    t = only_table(load(tmp_path / "X_HEAD.FITS"))
+    assert t.level is DataLevel.LIGHTCURVE and [lc.name for lc in t.lightcurves] == ["SNA", "SNB"]
+    a = t.lightcurves[0]
+    assert list(a.data["time"]) == sorted(a.data["time"]) and len(a.data) == 3
+    assert set(a.bands) == {"CSP-B/e", "CSP-g/b"} and a.meta["zhel"] == pytest.approx(0.02)
+
+
+def test_quoted_csv_fields(tmp_path):
+    """A comma inside a quoted field must not shift the columns after it."""
+    df = pd.DataFrame({"name": ["a", "b", "c"], "note": ["bands ['x', 'y'] dropped", "ok", 'say "hi", ok'],
+                       "z": [0.1, 0.2, 0.3], "mu": [38.0, 39.9, 40.9], "mu_err": [0.1, 0.2, 0.3]})
+    p = tmp_path / "q.csv"
+    df.to_csv(p, index=False)
+    out = only_table(load(p)).df
+    np.testing.assert_allclose(out["z"], df["z"])
+    np.testing.assert_allclose(out["mu_err"], df["mu_err"])
+    assert list(out["note"]) == list(df["note"])

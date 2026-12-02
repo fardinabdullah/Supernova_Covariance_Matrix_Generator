@@ -112,3 +112,13 @@ def test_lightcurve_fit_recovers_truth(tmp_path):
     assert np.all(np.abs(f["mb"] - truth["mb_true"]) < 5 * f["mb_err"] + 0.02)
     assert np.all(np.abs(f["c"] - truth["c_true"]) < 5 * f["c_err"] + 0.02)
     assert res.covariance.validation.passed
+
+
+def test_yaml_numbers_without_exponent_sign():
+    """PyYAML reads '1.0e9' as text; numeric settings must still be numbers."""
+    import yaml
+    cfg = Config.from_dict(yaml.safe_load("cuts:\n  t0_err_max: 1.0e9\nstandardization:\n  sigma_int: fit\n"))
+    assert isinstance(cfg.cuts.t0_err_max, float) and cfg.cuts.t0_err_max == 1e9
+    assert cfg.standardization.sigma_int == "fit"
+    with pytest.raises(ValueError, match="expected a number"):
+        Config.from_dict({"cuts": {"z_min": "abc"}})

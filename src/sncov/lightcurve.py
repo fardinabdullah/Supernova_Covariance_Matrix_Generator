@@ -8,9 +8,19 @@ For each supernova:
      phase window (default -15..+45 d) with the SALT *model* covariance
      included (``modelcov=True``),
   4. convert x0 -> mB and propagate the covariance.
+
+Magnitude systems: SNANA FLUXCAL is calibrated in each survey's own system
+(e.g. CSP natural, CfA Vega-based), so every point carries a zpsys taken from
+lightcurve.band_zpsys (raw band name or wildcard), else the file's own
+column, else lightcurve.zpsys.  Fitting all bands as AB when they are not
+biases colours and inflates the Hubble scatter (CfA3: chi2/ndof 3.4 -> 1.05).
+
+Fits run in parallel processes (lightcurve.n_jobs; 0 = all cores but one).
 """
 from __future__ import annotations
 
+import fnmatch
+import os
 import warnings
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -56,6 +66,19 @@ def resolve_band(band: str, cfg: LightCurveFit) -> str:
     raise KeyError(f"cannot map band '{b}' to an sncosmo bandpass; add it to lightcurve.band_map")
 
 
+def resolve_zpsys(band: str, given: str, cfg: LightCurveFit) -> str:
+    """Magnitude system of one raw band: band_zpsys (exact, then wildcard) >
+    the file's own value > lightcurve.zpsys."""
+    b = str(band).strip()
+    if b in cfg.band_zpsys:
+        return cfg.band_zpsys[b]
+    for pattern, zs in cfg.band_zpsys.items():
+        if any(ch in pattern for ch in "*?[") and fnmatch.fnmatchcase(b, pattern):
+            return zs
+    g = str(given or "").strip().lower()
+    return g if g and g != "nan" else cfg.zpsys
+
+
 def _make_model(cfg: LightCurveFit):
     sncosmo = _require_sncosmo()
     if cfg.mw_dust:
@@ -71,7 +94,7 @@ def fit_one(lc: LightCurve, cfg: LightCurveFit, mb_offset: float = 10.635) -> Di
     from scipy import stats
 
     row: Dict = {"name": lc.name, "status": "failed", "message": ""}
-    row.update({k: lc.meta.get(k) for k in ("z", "zhel", "zerr", "mwebv", "ra", "dec", "survey",
+    row.update({k: lc.meta.get(k) for k in ("z", "zhel", "zerr", "vpec_err", "mwebv", "ra", "dec", "survey",
                                             "host_logmass", "host_logmass_err") if k in lc.meta})
     zhel = lc.meta.get("zhel", lc.meta.get("z"))
     if zhel is None or not np.isfinite(float(zhel)) or float(zhel) <= 0:
@@ -87,13 +110,18 @@ def fit_one(lc: LightCurve, cfg: LightCurveFit, mb_offset: float = 10.635) -> Di
         model.set(mwebv=float(lc.meta.get("mwebv", 0.0) or 0.0), mwr_v=cfg.r_v)
 
     d = lc.data.copy()
+    raw = d["band"].astype(str)
+    given = d["zpsys"] if "zpsys" in d.columns else pd.Series([""] * len(d), index=d.index)
+    d["zpsys"] = [resolve_zpsys(b, g, cfg) for b, g in zip(raw, given)]
     try:
-        mapping = {b: resolve_band(b, cfg) for b in d["band"].astype(str).unique()}
+        mapping = {b: resolve_band(b, cfg) for b in raw.unique()}
     except KeyError as e:
         row["message"] = str(e)
         return row
     d["band"] = d["band"].astype(str).map(mapping)
-    keep = [b for b in d["band"].unique() if model.bandoverlap(b, z=zhel)]
+    lo, hi = cfg.rest_wave_range
+    keep = [b for b in d["band"].unique() if model.bandoverlap(b, z=zhel)
+            and lo <= sncosmo.get_bandpass(b).wave_eff / (1.0 + zhel) <= hi]
     dropped = sorted(set(d["band"].unique()) - set(keep))
     d = d[d["band"].isin(keep)]
     row["npts"] = int(len(d)); row["nbands"] = int(d["band"].nunique())
@@ -124,7 +152,11 @@ def fit_one(lc: LightCurve, cfg: LightCurveFit, mb_offset: float = 10.635) -> Di
         row["message"] += "fit did not return a covariance"
         return row
     cov = pd.DataFrame(res.covariance, index=res.vparam_names, columns=res.vparam_names)
-    x0 = vals["x0"]
+    # sncosmo -> SNANA scale: mB(SNANA) = mB(sncosmo) - offset, i.e. x0 is larger
+    f = 10 ** (0.4 * cfg.snana_mag_offset)
+    cov.loc["x0", :] *= f
+    cov.loc[:, "x0"] *= f
+    x0 = vals["x0"] * f
     dmb = -2.5 / (LN10 * x0)
     ndof = int(res.ndof) if res.ndof else 0
     row.update({
@@ -144,17 +176,78 @@ def fit_one(lc: LightCurve, cfg: LightCurveFit, mb_offset: float = 10.635) -> Di
     return row
 
 
+def _fit_worker(args):
+    """Top-level so it can run in a worker process."""
+    import warnings as _w
+    _w.filterwarnings("ignore")
+    lc, cfg, mb_offset = args
+    return fit_one(lc, cfg, mb_offset)
+
+
+def n_workers(cfg: LightCurveFit, n_lc: int) -> int:
+    """Worker processes to use: n_jobs, or all cores but one (never more than the light curves)."""
+    if cfg.n_jobs == 1 or n_lc < 4:
+        return 1
+    cores = os.cpu_count() or 1
+    want = cfg.n_jobs if cfg.n_jobs > 0 else max(1, cores - 1)
+    return max(1, min(want, n_lc))
+
+
+def _warm_cache(lcs: List[LightCurve], cfg: LightCurveFit) -> None:
+    """Download/cache the model, bandpasses and magnitude systems once, before
+    worker processes start (so they never race to write the same cache file)."""
+    sncosmo = _require_sncosmo()
+    _make_model(cfg)
+    bands, systems = set(), set()
+    for lc in lcs:
+        raw = lc.data["band"].astype(str)
+        given = lc.data["zpsys"] if "zpsys" in lc.data.columns else [""] * len(raw)
+        bands.update(raw.unique())
+        systems.update(resolve_zpsys(b, g, cfg) for b, g in zip(raw, given))
+    for b in bands:
+        try:
+            sncosmo.get_bandpass(resolve_band(b, cfg))
+        except Exception:
+            pass                       # reported per light curve by fit_one
+    for zs in systems:
+        sncosmo.get_magsystem(zs)      # unknown name -> clear error before any fitting
+
+
 def fit_all(lcs: List[LightCurve], cfg: LightCurveFit, mb_offset: float = 10.635,
             progress: Optional[Callable[[int, int, str], None]] = None) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """Fit every light curve.  Returns (fitted level-B table, failures table)."""
-    rows = []
-    for i, lc in enumerate(lcs):
+    """Fit every light curve (in parallel when worthwhile).
+    Returns (fitted level-B table, failures table), in input order."""
+    n = len(lcs)
+    workers = n_workers(cfg, n)
+    rows: List[Optional[Dict]] = [None] * n
+    if n:
+        _warm_cache(lcs, cfg)
+    if workers == 1:
+        for i, lc in enumerate(lcs):
+            if progress:
+                progress(i, n, lc.name)
+            rows[i] = fit_one(lc, cfg, mb_offset)
+    else:
+        from concurrent.futures import ProcessPoolExecutor, as_completed
         if progress:
-            progress(i, len(lcs), lc.name)
-        rows.append(fit_one(lc, cfg, mb_offset))
+            progress(0, n, f"starting {workers} parallel workers")
+        with ProcessPoolExecutor(max_workers=workers) as ex:
+            futs = {ex.submit(_fit_worker, (lc, cfg, mb_offset)): i for i, lc in enumerate(lcs)}
+            done = 0
+            for fut in as_completed(futs):
+                i = futs[fut]
+                try:
+                    rows[i] = fut.result()
+                except Exception as e:   # a crashed worker fails only its own light curve
+                    rows[i] = {"name": lcs[i].name, "status": "failed", "message": f"worker error: {e}"}
+                done += 1
+                if progress:
+                    progress(done, n, f"{lcs[i].name} ({workers} workers)")
     if progress:
-        progress(len(lcs), len(lcs), "done")
-    df = pd.DataFrame(rows)
+        progress(n, n, "done")
+    df = pd.DataFrame([r for r in rows if r is not None])
+    if df.empty:
+        return df, pd.DataFrame(columns=["name", "message"])
     ok = df["status"] == "ok"
     return df[ok].drop(columns=["status"]).reset_index(drop=True), \
         df.loc[~ok, ["name", "message"]].reset_index(drop=True)
