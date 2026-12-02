@@ -27,9 +27,12 @@ dependencies = [
 [project.optional-dependencies]
 lightcurves = ["sncosmo>=2.10", "iminuit>=2.20"]
 app = ["streamlit>=1.30", "plotly>=5.18"]
-excel = ["openpyxl>=3.1"]
+excel = ["openpyxl>=3.1", "xlrd>=2.0.1"]
+hdf5 = ["h5py>=3.8", "tables>=3.8"]
+parquet = ["pyarrow>=12"]
 dev = ["pytest>=7.4"]
-all = ["sncosmo>=2.10", "iminuit>=2.20", "streamlit>=1.30", "plotly>=5.18", "openpyxl>=3.1", "pytest>=7.4"]
+all = ["sncosmo>=2.10", "iminuit>=2.20", "streamlit>=1.30", "plotly>=5.18", "openpyxl>=3.1", "xlrd>=2.0.1",
+       "h5py>=3.8", "tables>=3.8", "pyarrow>=12", "pytest>=7.4"]
 
 [project.scripts]
 sncov = "sncov.cli:main"

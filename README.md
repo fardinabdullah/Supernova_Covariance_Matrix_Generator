@@ -26,7 +26,7 @@ pip install -e ".[all]"
 ```
 
 Minimal install (no light-curve fitting, no web app): `pip install -e .`
-Optional extras: `lightcurves` (sncosmo + iminuit), `app` (streamlit + plotly), `excel`, `dev`.
+Optional extras: `lightcurves` (sncosmo + iminuit), `app` (streamlit + plotly), `excel`, `hdf5`, `parquet`, `dev`.
 
 Light-curve fitting downloads the SALT model and filter curves from the sncosmo
 data server the first time they are used (they are cached afterwards).
@@ -135,7 +135,7 @@ systematics:
 
 ## Validation of the tool itself
 
-`pytest` runs 66 tests, including:
+`pytest` runs 71 tests, including:
 - column mapping for real catalogue layouts (Pantheon+, JLA, DES), every reader;
 - analytic checks (distance modulus vs. astropy, dμ/dz vs. numerical derivative, the
   Tripp-relation variance vs. the explicit formula, JLA-style 3N propagation, x0→mB Jacobian);

@@ -471,6 +471,42 @@ def _load_astropy_table(path: Path, fmt: str, overrides, prefer) -> List[Loaded]
     return [_finalize_table(df, str(path), fmt.upper(), overrides, prefer)]
 
 
+def _read_hdf5(path: Path) -> pd.DataFrame:
+    """Table in an HDF5 file: a structured dataset (astropy, h5py), a group of
+    equal-length 1-D columns, or a pandas store. The largest table is used."""
+    import h5py
+    tables: List[pd.DataFrame] = []
+
+    def column(a: np.ndarray) -> np.ndarray:
+        if a.dtype.kind in "SO":
+            return np.array([v.decode("utf-8", "replace") if isinstance(v, bytes) else v for v in a], dtype=object)
+        return a.astype(a.dtype.newbyteorder("="))
+
+    def visit(group) -> None:
+        cols = {}
+        for name, obj in group.items():
+            if isinstance(obj, h5py.Group):
+                visit(obj)
+            elif isinstance(obj, h5py.Dataset) and obj.ndim == 1:
+                if obj.dtype.names:
+                    rec = obj[()]
+                    tables.append(pd.DataFrame({n: column(rec[n]) for n in rec.dtype.names if rec[n].ndim == 1}))
+                elif not name.endswith("__table_column_meta__"):
+                    cols[name] = column(obj[()])
+        if len(cols) > 1 and len({len(v) for v in cols.values()}) == 1:
+            tables.append(pd.DataFrame(cols))
+
+    with h5py.File(path, "r") as f:
+        is_pandas = any("pandas_type" in g.attrs for g in f.values())
+        if not is_pandas:
+            visit(f)
+    if is_pandas:
+        return pd.read_hdf(path)
+    if not tables:
+        raise FormatError(f"{path}: no table found in the HDF5 file")
+    return max(tables, key=len)
+
+
 def _load_npz(path: Path) -> List[Loaded]:
     with np.load(path, allow_pickle=False) as z:
         keys = list(z.keys())
@@ -566,8 +602,7 @@ def load(path: PathLike, overrides: Optional[Mapping[str, str]] = None,
     elif ext in (".vot", ".votable", ".xml"):
         items = _load_astropy_table(path, "votable", overrides, prefer)
     elif ext in (".h5", ".hdf5"):
-        df = pd.read_hdf(path)
-        items = [_finalize_table(df, str(path), "HDF5", overrides, prefer)]
+        items = [_finalize_table(_read_hdf5(path), str(path), "HDF5", overrides, prefer)]
     elif ext == ".parquet":
         items = [_finalize_table(pd.read_parquet(path), str(path), "Parquet", overrides, prefer)]
     elif ext in (".xlsx", ".xls"):
