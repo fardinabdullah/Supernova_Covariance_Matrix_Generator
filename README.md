@@ -180,6 +180,8 @@ gives 0.356 +- 0.027 in sncov (published 0.356 +0.028/-0.026).
 
 ## Documentation
 
+- [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md) — the whole project in one place: installation, use, input and output, how the
+  matrix is calculated, how it was checked, limits and common problems.
 - [docs/METHOD.md](docs/METHOD.md) — the mathematics, every formula and where it is in the code.
 
 ## Project layout
