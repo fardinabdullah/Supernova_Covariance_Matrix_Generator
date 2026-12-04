@@ -47,6 +47,8 @@ class ScatterFit:
 
 
 def wants_fit(cfg: Config) -> bool:
+    if cfg.uncertainties.use_survey_error_model:
+        return False                        # the survey's COVADD column already is the scatter
     s = cfg.standardization.sigma_int
     return isinstance(s, str) and s.strip().lower() == "fit"
 

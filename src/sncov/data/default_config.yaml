@@ -22,6 +22,7 @@ uncertainties:
   zerr_includes_vpec: auto    # redshift error already contains sigma_v (Pantheon+ zHDERR)? auto = yes if > 100 km/s
   level_c_err_is_total: true  # distance tables: quoted mu errors already include all stat. terms
   floor: 0.0                  # extra error floor added in quadrature [mag]
+  use_survey_error_model: false  # true: use the table's COVSCALE/COVADD columns (Pantheon+, DES) instead of sigma_int and lensing
 
 fiducial:                     # used only for d(mu)/dz and plots
   H0: 70.0

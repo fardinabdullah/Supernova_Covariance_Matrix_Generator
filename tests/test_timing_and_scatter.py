@@ -74,3 +74,29 @@ def test_sigma_int_fit_not_applied_to_total_errors(tmp_path, dist_df):
     cfg = Config(); cfg.standardization.sigma_int = "fit"
     res = sncov.run([p], cfg, fit_cosmo=False)
     assert res.scatter_fit is None and any("not applied" in l for l in res.log)
+
+
+def test_survey_error_model(salt_csv):
+    """COVSCALE * light-curve + COVADD replaces sigma_int and lensing."""
+    import numpy as np
+    import pandas as pd
+    import pytest
+    from sncov.config import Config
+    from sncov.covariance import build_statistical
+    from sncov.readers import load
+    from sncov.schema import DataLevel
+    from sncov.standardize import ensure_mb
+
+    df = ensure_mb(load(salt_csv)[0].df.reset_index(drop=True), 10.635)
+    cfg = Config()
+    cfg.duplicates.enabled = False
+    lc = np.diag(build_statistical(df, DataLevel.SALT, cfg)[0]["light_curve"])
+    cfg.uncertainties.use_survey_error_model = True
+    with pytest.raises(ValueError, match="COVSCALE"):
+        build_statistical(df, DataLevel.SALT, cfg)
+    rng = np.random.default_rng(1)
+    df["err_scale"], df["err_add"] = rng.uniform(.3, 1, len(df)), rng.uniform(.005, .03, len(df))
+    comps, _, _ = build_statistical(df, DataLevel.SALT, cfg)
+    assert not {"intrinsic", "lensing", "bias_correction_error"} & set(comps)
+    np.testing.assert_allclose(np.diag(comps["light_curve"]), lc * df.err_scale)
+    np.testing.assert_allclose(np.diag(comps["survey_scatter"]), df.err_add)

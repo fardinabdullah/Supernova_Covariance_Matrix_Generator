@@ -77,6 +77,8 @@ ALIASES: Dict[str, List[str]] = {
     # bias correction (SNANA BBC)
     "biascor": ["biasCor_mu", "biasCor_m_b", "biascor_mu", "biascor", "bias_correction", "delta_bias"],
     "biascor_err": ["biasCorErr_mu", "biasCorErr_m_b", "biascor_err"],
+    "err_scale": ["biasCor_m_b_COVSCALE", "biasCor_muCOVSCALE", "err_scale"],   # multiplies the light-curve variance
+    "err_add": ["biasCor_m_b_COVADD", "biasCor_muCOVADD", "err_add"],           # per-SN scatter variance [mag^2]
     # distances
     "mu": ["MU", "MU_SH0ES", "mu", "distmod", "dist_mod", "mu_obs", "mu_bbc", "DM"],
     "mu_err": ["MUERR_FINAL", "MUERR", "MU_SH0ES_ERR_DIAG", "dmu", "mu_err", "sigma_mu", "e_mu", "muerr", "dDM"],

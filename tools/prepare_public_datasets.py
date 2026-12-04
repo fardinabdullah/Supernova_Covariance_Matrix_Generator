@@ -1,7 +1,8 @@
-"""Turn two public releases into files sncov reads directly.
+"""Turn three public releases into files sncov reads directly.
 
     F:\\CMG\\.venv\\Scripts\\python.exe -I tools\\prepare_public_datasets.py des <folder with DES-Dovekie files>
     F:\\CMG\\.venv\\Scripts\\python.exe -I tools\\prepare_public_datasets.py jla <lcparams.txt> <folder with jla_v*_covmatrix.dat> <out folder>
+    F:\\CMG\\.venv\\Scripts\\python.exe -I tools\\prepare_public_datasets.py pantheon <folder with STATONLY.cov, CALIB.cov, ...>
 
 DES-SN5YR (Dovekie) ships STAT+SYS.npz as the *inverse* covariance, packed as
 the upper triangle (row-major, numpy.triu_indices) of the 1820 x 1820 matrix.
@@ -18,6 +19,11 @@ combined N x N distance covariance, computed here with JLA's best-fit
 alpha = 0.141 and beta = 3.101 (the cross blocks are stored symmetrised, so
 the 3N x 3N eta matrix cannot be rebuilt).  sncov adds it as a systematic
 matrix and adds each SN's light-curve-fit error from jla_lcparams.txt.
+
+Pantheon+ ships one matrix per systematic ("sytematic_groupings"), each with a
+common statistical part B added.  SCATTERMOD = B + (BS21 + C11 + G10 without B),
+so B = (BS21 + C11 + G10 - SCATTERMOD) / 2 and each systematic is its file minus B.
+The published total is STATONLY + the eight systematics written here.
 """
 from __future__ import annotations
 
@@ -98,11 +104,39 @@ def prepare_jla(lcparams: Path, vdir: Path, out: Path) -> None:
     print(f"wrote {out / 'jla_C_mu_systematic.npy'} and {out / 'jla_config.yaml'}")
 
 
+PANTHEON_GROUPS = ("CALIB", "MASSSTEP", "MWCOLORLAW", "MWEBV", "SCATTERMOD", "SPECEFF", "VPEC", "ZSHIFT")
+
+
+def prepare_pantheon(folder: Path) -> None:
+    def read(name: str) -> np.ndarray:
+        return load(folder / f"{name}.cov")[0].matrix
+
+    base = (read("BS21") + read("C11") + read("G10") - read("SCATTERMOD")) / 2
+    out = folder / "systematics_only"
+    out.mkdir(exist_ok=True)
+    lines = []
+    for g in PANTHEON_GROUPS:
+        Y = read(g) - base
+        np.save(out / f"{g}.npy", 0.5 * (Y + Y.T))
+        lines.append(f"  - {{name: {g}, type: matrix, file: '{(out / f'{g}.npy').resolve().as_posix()}'}}\n")
+        print(f"{g}.npy: rms {np.sqrt(np.mean(np.abs(np.diag(Y)))):.4f} mag")
+    cfg = folder / "pantheon_published_systematics.yaml"
+    cfg.write_text("# Pantheon+ SALT parameters with Pantheon+'s own error model and systematics.\n"
+                   "# Upload Pantheon+SH0ES.dat only: sncov computes the statistical part itself.\n"
+                   "prefer_level: B\n"
+                   "uncertainties: {use_survey_error_model: true}\n"
+                   "cuts: {z_min: 0.01, fitprob_min: 0.0, t0_err_max: 1.0e9}\n"
+                   "systematics:\n" + "".join(lines), encoding="utf-8")
+    print(f"wrote {cfg}")
+
+
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "des":
         prepare_des(Path(sys.argv[2]))
     elif len(sys.argv) >= 5 and sys.argv[1] == "jla":
         prepare_jla(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
+    elif len(sys.argv) >= 3 and sys.argv[1] == "pantheon":
+        prepare_pantheon(Path(sys.argv[2]))
     else:
         print(__doc__)
         sys.exit(2)

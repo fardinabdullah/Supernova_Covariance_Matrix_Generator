@@ -5,6 +5,7 @@ Run with:  sncov app      (or)  streamlit run src/sncov/app.py
 from __future__ import annotations
 
 import copy
+import hashlib
 import io
 import tempfile
 import zipfile
@@ -94,6 +95,9 @@ def sidebar_config() -> Config:
         except Exception as e:
             st.sidebar.error(f"invalid config: {e}")
     cfg = copy.deepcopy(base)
+    # Part of the widget keys below: a newly loaded file must replace the values on screen,
+    # otherwise Streamlit keeps the old ones for widgets with the same key.
+    tag = hashlib.sha256(base.to_yaml().encode()).hexdigest()[:10]
     s, u = cfg.standardization, cfg.uncertainties
 
     with st.sidebar.expander("Standardisation (Tripp relation)", expanded=True):
@@ -109,8 +113,13 @@ def sidebar_config() -> Config:
             s.sigma_int = "fit"
             st.caption("σ_int is fitted for each sample when you build.")
         else:
+            per = {k: v for k, v in s.sigma_int.items() if k != "default"} if isinstance(s.sigma_int, dict) else {}
             si = s.sigma_int.get("default", 0.1) if isinstance(s.sigma_int, dict) else (0.1 if is_fit else s.sigma_int)
-            s.sigma_int = st.number_input("σ_int (intrinsic scatter, mag)", value=float(si), step=0.01, format="%.3f")
+            si = st.number_input("σ_int (intrinsic scatter, mag)" + (", other surveys" if per else ""),
+                                 value=float(si), step=0.01, format="%.3f")
+            if per:
+                st.caption("From the config file, per survey: " + ", ".join(f"{k} {float(v):.3f}" for k, v in per.items()))
+            s.sigma_int = {"default": si, **per} if per else si
         s.gamma = st.number_input("γ host-mass step (mag, 0 = off)", value=float(s.gamma), step=0.01, format="%.3f")
         s.mass_step = st.number_input("mass-step location log M*", value=float(s.mass_step), step=0.1)
     with st.sidebar.expander("Statistical error model"):
@@ -118,6 +127,9 @@ def sidebar_config() -> Config:
         u.lensing_coeff = st.number_input("lensing coefficient (σ = c·z)", value=float(u.lensing_coeff), step=0.005, format="%.3f")
         u.use_redshift_error = st.checkbox("propagate redshift errors", value=u.use_redshift_error)
         u.level_c_err_is_total = st.checkbox("distance tables: μ errors are already total", value=u.level_c_err_is_total)
+        u.use_survey_error_model = st.checkbox(
+            "use the survey's own error model (COVSCALE, COVADD)", value=u.use_survey_error_model,
+            help="For Pantheon+ and DES tables: replaces σ_int and lensing with the survey's per-supernova values.")
         cfg.duplicates.enabled = st.checkbox("correlate duplicate SNe (same SN, several surveys)", value=cfg.duplicates.enabled)
     with st.sidebar.expander("Quality cuts"):
         c = cfg.cuts
@@ -131,20 +143,20 @@ def sidebar_config() -> Config:
         for spec in cfg.systematics:
             spec = dict(spec)
             on = st.checkbox(spec.get("name", spec.get("type")), value=spec.get("enabled", True),
-                             help=spec.get("doc", ""), key=f"sys_on_{spec.get('name')}")
+                             help=spec.get("doc", ""), key=f"sys_on_{tag}_{spec.get('name')}")
             spec["enabled"] = on
             key = "fraction" if "fraction" in spec else "sigma" if "sigma" in spec else None
             if key and on:
                 spec[key] = st.number_input(f"  {key}", value=float(spec[key]), format="%.6g",
-                                            key=f"sys_{spec.get('name')}_{key}")
+                                            key=f"sys_{tag}_{spec.get('name')}_{key}")
             new.append(spec)
         cfg.systematics = new
     with st.sidebar.expander("Light-curve fitting (raw photometry)"):
         lc = cfg.lightcurve
-        lc.model = st.selectbox("SALT model", ["salt3", "salt2", "salt3-nir"],
-                                index=["salt3", "salt2", "salt3-nir"].index(lc.model) if lc.model in ["salt3", "salt2", "salt3-nir"] else 0)
-        lc.band_prefix = st.selectbox("single-letter band system", ["sdss", "des", "lsst", "ztf", "ps1", "megacampsf"],
-                                      index=0, help="'g' becomes e.g. 'desg'")
+        models = list(dict.fromkeys(["salt3", "salt2", "salt3-nir", lc.model]))
+        lc.model = st.selectbox("SALT model", models, index=models.index(lc.model))
+        prefixes = list(dict.fromkeys(["sdss", "des", "lsst", "ztf", "ps1", "megacampsf", lc.band_prefix]))
+        lc.band_prefix = st.selectbox("single-letter band system", prefixes, index=prefixes.index(lc.band_prefix), help="'g' becomes e.g. 'desg'")
         bm = st.text_area("band map (raw = sncosmo name, one per line)",
                           value="\n".join(f"{k} = {v}" for k, v in lc.band_map.items()),
                           placeholder="g = desg\nB = bessellb")
@@ -583,7 +595,9 @@ def show_window(res):
                    "to the largest |value| in the window (blue negative, red positive). The diagonal (variances σ²) "
                    "usually dominates; switch to correlation to see the off-diagonal structure.")
     with st.expander("Values as a table"):
-        st.dataframe(W.style.format("{:.6e}" if kind == "covariance" else "{:.6f}"), width="stretch")
+        # position-prefixed labels: a supernova observed twice would give duplicate column names
+        shown = W.set_axis(ylab, axis=0).set_axis(xlab, axis=1)
+        st.dataframe(shown.style.format("{:.6e}" if kind == "covariance" else "{:.6f}"), width="stretch")
         st.download_button("Download this window (CSV)", W.to_csv(float_format="%.10e"),
                            f"window_{which.replace(': ', '_')}_{kind}_r{r[0]}_c{cc[0]}.csv", "text/csv",
                            key="win_dl")

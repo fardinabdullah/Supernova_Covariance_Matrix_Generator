@@ -43,3 +43,49 @@ def test_app_fits_light_curves_in_parallel(tmp_path):
     at = _upload_and_build("lc.csv", p.read_bytes())
     res = at.session_state["result"]
     assert len(res.lc_fits) == 6 and res.covariance.validation.passed
+
+
+def test_results_page_with_a_supernova_observed_twice(tmp_path, salt_df):
+    """Both rows in one 10x10 window (as in Pantheon+) must not break the results page."""
+    import pandas as pd
+    twin = salt_df.iloc[[2]].assign(SURVEY="OTHER")
+    df = pd.concat([salt_df.iloc[:3], twin, salt_df.iloc[3:40]], ignore_index=True)
+    at = _upload_and_build("twice.csv", df.to_csv(index=False).encode())
+    at.run()
+    assert not at.exception
+    assert any("Download everything" in b.label for b in at.get("download_button"))
+
+
+def test_every_setting_of_a_loaded_config_is_used(monkeypatch):
+    """The sidebar must not replace values of an uploaded YAML file with defaults."""
+    import yaml
+    from sncov.config import Config
+
+    def change(v):
+        if isinstance(v, dict):
+            return {k: change(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [change(x) for x in v]
+        if isinstance(v, bool):
+            return not v
+        return round(v * 1.07 + 0.0013, 6) if isinstance(v, float) else v + 1 if isinstance(v, int) else v
+
+    d = change(Config().to_dict())
+    d["standardization"]["sigma_int"] = {"default": 0.11, "LOWZ": 0.13}
+    d["lightcurve"].update(model="salt2", band_prefix="des", band_map={"g": "desg"})
+    for i, s in enumerate(d["systematics"]):
+        s["enabled"] = i != 1
+    want = Config.from_dict(d).to_dict()
+
+    seen = {}
+    original = Config.to_yaml
+
+    def spy(self, path=None):
+        seen["last"] = self.to_dict()                # the sidebar writes its final config for the download button
+        return original(self, path)
+
+    monkeypatch.setattr(Config, "to_yaml", spy)
+    at = AppTest.from_file(str(APP), default_timeout=60).run()      # defaults are on screen first
+    next(u for u in at.file_uploader if u.key == "cfgup").upload("c.yaml", yaml.safe_dump(d).encode(), "text/yaml").run()
+    assert not at.exception and not at.error
+    assert seen["last"] == want

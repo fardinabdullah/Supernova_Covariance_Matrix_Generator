@@ -305,6 +305,21 @@ The remaining SN-to-SN scatter in σ_μ comes from Pantheon+'s survey-dependent 
 model (`biasCor_m_b_COVSCALE`, `COVADD`). Per-survey `sigma_int` in the configuration
 approximates it.
 
+**Route B with Pantheon+'s own error model and systematics** (`tools/compare_with_pantheon.py`).
+`uncertainties.use_survey_error_model: true` uses the survey's per-SN columns:
+variance = COVSCALE × light-curve variance + COVADD + velocity term (COVADD replaces σ_int, lensing
+and the bias-correction error). The systematic part is the sum of Pantheon+'s eight published
+single-systematic matrices, so it is supplied, not predicted. For the 1590 SNe, against the published matrix:
+
+| | default errors | Pantheon+ error model + systematics |
+|---|---|---|
+| σ ratio ours/published, median (68%) | 1.051 (0.830–1.220) | 0.985 (0.973–0.997) |
+| off-diagonal correlation | 0.11 | 0.995 |
+
+Remaining differences: COVADD is printed to 3 decimals only, and for the 138 pairs of repeated SNe
+sncov also shares the velocity error (mean covariance 0.020 mag² against 0.012 published). The generic
+default systematics do not reproduce the published ones (correlations 0.2–0.5), so a survey must supply its own.
+
 **Quality cuts on curated catalogues.** The default SALT cuts include
 fit-probability > 0.001 and σ(t₀) < 2 d. Pantheon+ deliberately keeps SNe that fail
 those two cuts (159 at z > 0.01). When re-processing an already-curated published table,

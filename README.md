@@ -118,6 +118,8 @@ Fits run in parallel on all cores but one (`n_jobs`), and m_B is reported on the
 - **Build time, before and after**: an estimate is shown before building, scaled to *this* computer by a
   short speed test and refined from earlier runs (stored locally in `~/.sncov/timing_history.json`);
   every run reports how long it took, step by step, in the app, the CLI, the report and `provenance.json`.
+- **Survey error model** (`use_survey_error_model: true`): uses the per-supernova COVSCALE/COVADD columns of
+  Pantheon+ and DES tables, needed to match their published error sizes (docs/METHOD.md §12).
 - **Reproducibility**: config + checksums + versions saved with every product.
 
 ## Configuration
@@ -135,7 +137,7 @@ systematics:
 
 ## Validation of the tool itself
 
-`pytest` runs 71 tests, including:
+`pytest` runs 75 tests, including:
 - column mapping for real catalogue layouts (Pantheon+, JLA, DES), every reader;
 - analytic checks (distance modulus vs. astropy, dμ/dz vs. numerical derivative, the
   Tripp-relation variance vs. the explicit formula, JLA-style 3N propagation, x0→mB Jacobian);
@@ -149,6 +151,7 @@ systematics:
 ```powershell
 pip install -e ".[dev]"
 pytest
+python tools/validate_all.py     # every feature against an independent answer -> validation/validation_report.html
 ```
 
 ## Union3 (pickle input)

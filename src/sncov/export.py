@@ -66,7 +66,7 @@ def write_csv_matrix(path, C: np.ndarray, names: Optional[Iterable[str]] = None)
 def write_npz(path, matrices: Dict[str, np.ndarray], table: pd.DataFrame) -> Path:
     path = Path(path)
     arrays = {k: np.asarray(v) for k, v in matrices.items()}
-    arrays["names"] = table["name"].astype(str).to_numpy()
+    arrays["names"] = np.array(table["name"].astype(str).tolist(), dtype=str)   # not object: loads without pickle
     for col in ("z", "zhel", "mu", "mu_err_total"):
         if col in table.columns:
             arrays[col] = table[col].to_numpy(float)

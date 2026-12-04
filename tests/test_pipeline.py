@@ -122,3 +122,13 @@ def test_yaml_numbers_without_exponent_sign():
     assert cfg.standardization.sigma_int == "fit"
     with pytest.raises(ValueError, match="expected a number"):
         Config.from_dict({"cuts": {"z_min": "abc"}})
+
+
+def test_npz_opens_without_pickle(salt_csv, tmp_path):
+    import numpy as np
+    import sncov
+    res = sncov.run([str(salt_csv)])
+    res.export_data(tmp_path)
+    with np.load(tmp_path / "covariance.npz", allow_pickle=False) as f:
+        data = {k: f[k] for k in f.files}
+    assert len(data["names"]) == len(data["cov_total"])

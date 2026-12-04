@@ -8,6 +8,10 @@ Statistical part (per SN i, all in mag^2):
     C_vpec,ii  = (dmu/dz * (1+z_i) sigma_v / c)^2  (peculiar velocities)
     C_z,ii     = (dmu/dz * sigma_z,i)^2            (redshift measurement)
     C_bias,ii  = sigma_biascor,i^2                 (bias-correction error)
+    With ``use_survey_error_model`` the survey's own per-SN columns are used:
+    C_lc,ii -> COVSCALE_i * C_lc,ii  and  COVADD_i replaces C_int, C_lens, C_bias
+    (Brout+2022 sec. 3; the columns come from the survey's simulations).
+
     C_dup,ij   = shared int + lens + vpec terms for the same SN in two surveys
 
 Systematic part: see :mod:`sncov.systematics`.
@@ -102,6 +106,22 @@ def build_statistical(df: pd.DataFrame, level: DataLevel, cfg: Config,
             notes.append(f"per-SN peculiar-velocity errors used for {int(ok.sum())} SN(e) (vpec_err column)")
     sig_vpec = np.abs(dmdz) * (1 + z) * sv / C_KMS
     add_model_terms = True
+    survey_model = unc.use_survey_error_model and level is DataLevel.SALT
+    if survey_model:
+        missing = [c for c in ("err_scale", "err_add") if c not in df.columns]
+        if missing:
+            raise ValueError("use_survey_error_model needs the survey's error columns "
+                             f"(COVSCALE and COVADD); missing: {', '.join(missing)}")
+        scale, add = df["err_scale"].to_numpy(float), df["err_add"].to_numpy(float)
+        bad_rows = ~(np.isfinite(scale) & np.isfinite(add) & (scale > 0) & (add >= 0))
+        if bad_rows.any():
+            raise ValueError(f"use_survey_error_model: {int(bad_rows.sum())} SN(e) have invalid COVSCALE/COVADD values")
+        sig_int, sig_lens = np.sqrt(add), np.zeros(n)
+        notes.append("survey error model: light-curve variance x COVSCALE, plus COVADD in place of "
+                     "sigma_int, lensing and bias-correction errors")
+    elif level is DataLevel.SALT and {"err_scale", "err_add"} <= set(df.columns):
+        notes.append("the table has the survey's own per-SN error model (COVSCALE, COVADD), which is not used; "
+                     "set uncertainties.use_survey_error_model: true to match the published errors")
 
     if level is DataLevel.SALT:
         if eta_cov is not None:
@@ -115,6 +135,8 @@ def build_statistical(df: pd.DataFrame, level: DataLevel, cfg: Config,
                              f"in the input - usually rounding of printed values; repaired to the nearest valid "
                              f"matrix: {', '.join(map(str, names[:15]))}{' ...' if bad.size > 15 else ''}")
             comps["light_curve"] = np.diag(lc_variance(blocks, std.alpha, std.beta))
+        if survey_model:
+            comps["light_curve"] = comps["light_curve"] * np.sqrt(np.outer(scale, scale))
     else:
         err = df["mu_err"].to_numpy(float) if "mu_err" in df.columns else df["mb_corr_err"].to_numpy(float)
         comps["distance_error"] = np.diag(err ** 2)
@@ -124,8 +146,8 @@ def build_statistical(df: pd.DataFrame, level: DataLevel, cfg: Config,
                          "(no extra intrinsic/lensing/velocity terms added)")
 
     if add_model_terms:
-        comps["intrinsic"] = np.diag(sig_int ** 2)
-        if unc.lensing_coeff > 0:
+        comps["survey_scatter" if survey_model else "intrinsic"] = np.diag(sig_int ** 2)
+        if unc.lensing_coeff > 0 and not survey_model:
             comps["lensing"] = np.diag(sig_lens ** 2)
         has_zerr = unc.use_redshift_error and "zerr" in df.columns
         zerr = np.nan_to_num(df["zerr"].to_numpy(float)) if has_zerr else np.zeros(n)
@@ -139,7 +161,7 @@ def build_statistical(df: pd.DataFrame, level: DataLevel, cfg: Config,
             comps["peculiar_velocity"] = np.diag(sig_vpec ** 2)
         if has_zerr:
             comps["redshift_error"] = np.diag((dmdz * zerr) ** 2)
-        if "biascor_err" in df.columns:
+        if "biascor_err" in df.columns and not survey_model:
             comps["bias_correction_error"] = np.diag(np.nan_to_num(df["biascor_err"].to_numpy(float)) ** 2)
     if unc.floor > 0:
         comps["error_floor"] = np.diag(np.full(n, unc.floor ** 2))

@@ -44,6 +44,9 @@ class Uncertainties:
     zerr_includes_vpec: Union[str, bool] = "auto"
     level_c_err_is_total: bool = True   # level C: mu_err already contains all stat terms
     floor: float = 0.0              # optional extra error floor added in quadrature [mag]
+    # use the survey's own per-SN error model (Pantheon+/DES columns *COVSCALE and *COVADD):
+    # variance = COVSCALE * light-curve + COVADD, replacing sigma_int, lensing and bias-error terms
+    use_survey_error_model: bool = False
 
 
 @dataclass
