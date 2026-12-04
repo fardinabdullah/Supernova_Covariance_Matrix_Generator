@@ -50,6 +50,11 @@ print(res.covariance.error_budget())
 res.export("results/")                         # matrices + table + report.html
 ```
 
+## Test it with public data
+
+[examples/public_datasets](examples/public_datasets/README.md) has download links for Pantheon+, Union2.1, DES-SN5YR and JLA,
+the settings file for each, and the result to expect. Union3 and the demo files are already in this repository.
+
 ## What goes in
 
 `sncov` recognises three **data levels** automatically:

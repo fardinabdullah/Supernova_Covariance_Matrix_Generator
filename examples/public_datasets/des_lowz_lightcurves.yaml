@@ -1,0 +1,43 @@
+# sncov config for the DES-SN5YR LOWZ light curves (SNANA HEAD+PHOT FITS).
+# Filter names are SNANA's "SURVEY-band/code"; mapped from the FILTERMAP in DES-SN5YR_LOWZ.README.
+# CfA4 periods 1 and 2 are mapped to the KeplerCam curves (an approximation).
+# Near-infrared CSP bands outside SALT3's range are dropped automatically at fit time.
+lightcurve:
+  model: salt3
+  # SNANA FLUXCAL is in each survey's own magnitude system. Chosen by comparing fits
+  # (CSP: csp natural system; CfA KeplerCam/4Shooter: Vega-based, sncosmo 'vega2').
+  band_zpsys: {"CSP-*": csp, "CFA*": vega2}
+  band_map:
+    CFA3K-U/p: keplercam::us
+    CFA3K-B/q: keplercam::b
+    CFA3K-V/r: keplercam::v
+    CFA3K-r/s: keplercam::r
+    CFA3K-i/t: keplercam::i
+    CFA3S-U/u: 4shooter2::us
+    CFA3S-B/v: 4shooter2::b
+    CFA3S-V/w: 4shooter2::v
+    CFA3S-R/x: 4shooter2::r
+    CFA3S-I/y: 4shooter2::i
+    CFA41-B/A: keplercam::b
+    CFA41-V/B: keplercam::v
+    CFA41-r/C: keplercam::r
+    CFA41-i/D: keplercam::i
+    CFA42-B/E: keplercam::b
+    CFA42-V/F: keplercam::v
+    CFA42-r/G: keplercam::r
+    CFA42-i/H: keplercam::i
+    CSP-u/a: cspu
+    CSP-g/b: cspg
+    CSP-r/c: cspr
+    CSP-i/d: cspi
+    CSP-B/e: cspb
+    CSP-m/h: cspv3014
+    CSP-n/i: cspv9844
+    CSP-Y/j: cspys
+    CSP-y/k: cspyd
+    CSP-J/l: cspjs
+    CSP-j/m: cspjd
+    CSP-H/n: csphs
+
+standardization:
+  sigma_int: fit       # low-z samples without bias corrections scatter more than 0.10 mag

@@ -1,0 +1,6 @@
+# Pantheon+ rebuilt from its SALT columns (level B).
+prefer_level: B          # the .dat holds both SALT parameters and distances: use the SALT ones
+cuts:
+  z_min: 0.01            # standard cosmology cut
+  fitprob_min: 0.0       # Pantheon+ keeps SNe that fail these two cuts on purpose
+  t0_err_max: 1.0e9
