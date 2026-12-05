@@ -397,7 +397,10 @@ def show_results(res):
     M = M[np.ix_(order, order)]
     names = t["name"].to_numpy()[order]
     step = max(1, int(np.ceil(len(M) / 1200)))
-    Ms, ns = M[::step, ::step], names[::step]
+    Ms = M[::step, ::step]
+    # Unique text labels on category axes: numeric names (e.g. DES IDs) would otherwise be put on
+    # a number line, shrinking the matrix into a corner, and repeated names would merge cells.
+    ns = [f"{i * step} · {nm}" for i, nm in enumerate(names[::step])]
     if kind == "correlation":
         with np.errstate(invalid="ignore", divide="ignore"):
             Z = np.nan_to_num(correlation(Ms)) if np.all(np.diag(Ms) > 0) else Ms / max(np.abs(Ms).max(), 1e-300)
@@ -410,9 +413,9 @@ def show_results(res):
                                    colorbar=dict(title="mag²"),
                                    hovertemplate="%{y} × %{x}<br>C = %{z:.3e} mag²<extra></extra>"))
     # square cells, whatever the screen width
-    fig.update_yaxes(autorange="reversed", showticklabels=False, scaleanchor="x", scaleratio=1,
+    fig.update_yaxes(type="category", autorange="reversed", showticklabels=False, scaleanchor="x", scaleratio=1,
                      constrain="domain", constraintoward="top")
-    fig.update_xaxes(showticklabels=False, constrain="domain", constraintoward="left")
+    fig.update_xaxes(type="category", showticklabels=False, constrain="domain", constraintoward="left")
     _chart(fig, f"{which.capitalize()} — {kind}, supernovae sorted by redshift", 600,
            f"display decimated by {step} for speed; downloads contain the full matrix" if step > 1 else "")
 
