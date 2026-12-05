@@ -88,7 +88,10 @@ bandpass. For each supernova `fit_one()` does the following:
 ## 3. Quality cuts and duplicates  (`quality.py`)
 
 - **Cuts** follow standard cosmology practice: |x₁| < 3, −0.3 < c < 0.3, σ(x₁) < 1.5,
-  σ(t₀) < 2 d and P_fit > 0.001. Rows with missing values are always removed. Every
+  σ(t₀) < 2 d and P_fit > 0.001. Rows with a missing redshift,
+  m_B, x₁, c or μ are always removed, and so are rows whose measurement error is blank, zero or negative
+  (unless a supplied matrix already holds the errors). A blank covariance or redshift error keeps the row and
+  is listed in the notes. Every
   removed SN is written to `removed_by_cuts.csv` with the reason.
 - **Duplicates.** The same supernova observed by two surveys produces two rows. These
   are matched by name, or by sky position (≤ 1″) together with |Δz| ≤ 0.001, using a

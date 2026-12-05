@@ -128,6 +128,10 @@ def build_statistical(df: pd.DataFrame, level: DataLevel, cfg: Config,
             comps["light_curve"] = eta_to_mu_cov(eta_cov, std.alpha, std.beta)
             notes.append("light-curve term from supplied 3N x 3N eta covariance (JLA style)")
         else:
+            blank = [f"{c} ({int(df[c].isna().sum())})" for c in ("cov_mb_x1", "cov_mb_c", "cov_x1_c")
+                     if c in df.columns and df[c].isna().any()]
+            if blank:
+                notes.append(f"blank covariances taken as zero: {', '.join(blank)}")
             blocks, bad = repair_blocks(salt_cov_blocks(df))
             if bad.size:
                 names = df["name"].astype(str).to_numpy()[bad] if "name" in df.columns else bad
@@ -150,17 +154,24 @@ def build_statistical(df: pd.DataFrame, level: DataLevel, cfg: Config,
         if unc.lensing_coeff > 0 and not survey_model:
             comps["lensing"] = np.diag(sig_lens ** 2)
         has_zerr = unc.use_redshift_error and "zerr" in df.columns
-        zerr = np.nan_to_num(df["zerr"].to_numpy(float)) if has_zerr else np.zeros(n)
+        zerr = df["zerr"].to_numpy(float) if has_zerr else np.zeros(n)
+        no_zerr = ~np.isfinite(zerr)
+        zerr = np.where(no_zerr, 0.0, zerr)
         incl = unc.zerr_includes_vpec
         if isinstance(incl, str):
-            incl = has_zerr and float(np.median(zerr)) * C_KMS > 100.0
+            incl = has_zerr and not no_zerr.all() and float(np.median(zerr[~no_zerr])) * C_KMS > 100.0
         if has_zerr and incl:
             notes.append("redshift errors already include the peculiar-velocity uncertainty "
-                         f"(median {np.median(zerr) * C_KMS:.0f} km/s); no separate velocity term added")
+                         f"(median {np.median(zerr[~no_zerr]) * C_KMS if not no_zerr.all() else 0:.0f} km/s); "
+                         "no separate velocity term added")
+            zerr = np.where(no_zerr, (1 + z) * sv / C_KMS, zerr)      # keep the velocity error where the cell is blank
         elif unc.sigma_vpec_kms > 0:
             comps["peculiar_velocity"] = np.diag(sig_vpec ** 2)
         if has_zerr:
             comps["redshift_error"] = np.diag((dmdz * zerr) ** 2)
+        if no_zerr.any():
+            notes.append(f"{int(no_zerr.sum())} SN(e) have a blank zerr: "
+                         + ("the velocity error is used instead" if incl else "redshift error taken as zero"))
         if "biascor_err" in df.columns and not survey_model:
             comps["bias_correction_error"] = np.diag(np.nan_to_num(df["biascor_err"].to_numpy(float)) ** 2)
     if unc.floor > 0:

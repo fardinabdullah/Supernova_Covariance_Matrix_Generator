@@ -132,3 +132,55 @@ def test_npz_opens_without_pickle(salt_csv, tmp_path):
     with np.load(tmp_path / "covariance.npz", allow_pickle=False) as f:
         data = {k: f[k] for k in f.files}
     assert len(data["names"]) == len(data["cov_total"])
+
+
+def test_blank_errors_are_removed_not_zero(tmp_path, salt_df, dist_df):
+    """A supernova without a valid measurement error must not count as perfectly measured."""
+    good = salt_df.iloc[:40].reset_index(drop=True)
+    cfg = Config()
+    cfg.cuts.enabled = False                       # this check does not depend on the quality cuts
+    for col, value in (("mBERR", np.nan), ("x1ERR", np.nan), ("cERR", np.nan), ("mBERR", 0.0), ("cERR", -9.0)):
+        bad = good.copy()
+        bad.loc[3, col] = value
+        bad.to_csv(tmp_path / "b.csv", index=False)
+        r = sncov.run([tmp_path / "b.csv"], cfg, fit_cosmo=False)
+        assert r.covariance.n == 39 and str(good["CID"][3]) not in r.covariance.names
+        assert "missing/invalid" in r.removed["reason"][0] and "_err" in r.removed["reason"][0]
+        # the other supernovae are unchanged
+        good.drop(index=3).to_csv(tmp_path / "ref.csv", index=False)
+        ref = sncov.run([tmp_path / "ref.csv"], cfg, fit_cosmo=False)
+        assert np.allclose(r.covariance.cov, ref.covariance.cov, rtol=1e-12, atol=0)
+
+    # the same when SALT rows are converted to distances (mixed input)
+    bad = good.copy()
+    bad.loc[3, "mBERR"] = np.nan
+    bad.to_csv(tmp_path / "b.csv", index=False)
+    dist_df.iloc[50:70].to_csv(tmp_path / "c.csv", index=False)
+    r = sncov.run([tmp_path / "b.csv", tmp_path / "c.csv"], cfg, fit_cosmo=False)
+    assert r.covariance.n == 59 and r.covariance.validation.passed
+
+    # a supplied total matrix already holds the errors, so a blank error column does not matter
+    d = dist_df.iloc[:20].reset_index(drop=True).copy()
+    d["mu_err" if "mu_err" in d else next(c for c in d if "ERR" in c.upper() or "sigma" in c)] = np.nan
+    d.to_csv(tmp_path / "d.csv", index=False)
+    np.save(tmp_path / "m.npy", np.eye(20) * 0.02 + 0.001)
+    r = sncov.run([tmp_path / "d.csv", tmp_path / "m.npy"], cfg, fit_cosmo=False)
+    assert r.covariance.n == 20 and r.covariance.validation.passed
+
+
+def test_blank_optional_errors_are_reported(tmp_path, salt_df):
+    """Blank redshift errors and covariances keep the supernova, but the report says so."""
+    d = salt_df.iloc[:40].reset_index(drop=True).copy()
+    d["zHDERR"] = 250 / 299792.458                 # redshift error that contains the velocity error
+    d.to_csv(tmp_path / "full.csv", index=False)
+    full = sncov.run([tmp_path / "full.csv"], fit_cosmo=False).covariance
+    d.loc[3, ["zHDERR", "COV_x1_c"]] = np.nan
+    d.to_csv(tmp_path / "blank.csv", index=False)
+    part = sncov.run([tmp_path / "blank.csv"], fit_cosmo=False).covariance
+    notes = " ".join(part.notes)
+    assert part.n == full.n and "blank" in notes and "zerr" in notes and "cov_x1_c" in notes
+    i = part.names.index(str(d["CID"][3]))
+    # the velocity error is not lost with the blank cell: the default 250 km/s is used
+    a, b = full.stat_components["redshift_error"][i, i], part.stat_components["redshift_error"][i, i]
+    assert abs(b / a - (1 + part.table["z"][i]) ** 2) < 1e-6
+    assert "blank" not in " ".join(full.notes)

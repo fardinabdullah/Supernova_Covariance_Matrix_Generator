@@ -161,7 +161,7 @@ Click **3 · Downloads** → **Download everything (zip)**.
 
 | Question | Answer |
 |---|---|
-| *How do you know the matrix is right?* | Three levels of testing. Every formula is checked against an independent calculation (75 automated tests). On simulations with known truth the errors are correctly sized (pulls ~ N(0,1)) and the true Ωm is recovered. On real Pantheon+ data the published result is reproduced (Ωm 0.332 vs 0.334). |
+| *How do you know the matrix is right?* | Three levels of testing. Every formula is checked against an independent calculation (77 automated tests). On simulations with known truth the errors are correctly sized (pulls ~ N(0,1)) and the true Ωm is recovered. On real Pantheon+ data the published result is reproduced (Ωm 0.332 vs 0.334). |
 | *What if our telescope uses a format you didn't list?* | Most tables are read generically, and column names can be mapped by hand in the app or the config. A new reader is a small addition to `readers.py`. |
 | *Where do α, β, M come from?* | The defaults are Pantheon+ values. For our own data they should be fitted or set for our telescope in the config. |
 | *What do the systematics assume?* | Each systematic is a 1σ shift whose effect on every distance is recorded (the Δμ Δμᵀ method used by JLA and Pantheon+). Their sizes are in the config, and they should be set from our instrument's calibration. |

@@ -10,10 +10,21 @@ from .config import Cuts, Duplicates
 from .schema import DataLevel
 
 
-def apply_cuts(df: pd.DataFrame, cuts: Cuts, level: DataLevel) -> Tuple[pd.DataFrame, pd.DataFrame]:
+def required_errors(df: pd.DataFrame, level: DataLevel) -> List[str]:
+    """Columns that must hold a positive measurement error for every supernova."""
+    if level is DataLevel.SALT:
+        return [c for c in ("mb_err", "x1_err", "c_err") if c in df.columns]
+    return next(([c] for c in ("mu_err", "mb_corr_err") if c in df.columns), [])
+
+
+def apply_cuts(df: pd.DataFrame, cuts: Cuts, level: DataLevel,
+               need_errors: bool = True) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Apply cosmology-grade quality cuts.  Returns (kept, removed) where
     ``removed`` has columns name, reason.  Cuts on a quantity are only applied
-    when that column exists; rows with NaN in required inputs are always removed."""
+    when that column exists; rows with NaN in required inputs are always removed, and so
+    are rows whose measurement error is blank, zero or negative: read as zero, such a
+    row would count as perfectly measured.  ``need_errors=False`` skips the error check
+    when a supplied matrix already holds the errors."""
     reasons = pd.Series([""] * len(df), index=df.index, dtype=object)
 
     def flag(mask, why):
@@ -25,6 +36,10 @@ def apply_cuts(df: pd.DataFrame, cuts: Cuts, level: DataLevel) -> Tuple[pd.DataF
     for col in req:
         if col in df.columns:
             flag(~np.isfinite(pd.to_numeric(df[col], errors="coerce")), f"missing/invalid {col}")
+    if need_errors:
+        for col in required_errors(df, level):
+            err = pd.to_numeric(df[col], errors="coerce")
+            flag(~(np.isfinite(err) & (err > 0)), f"missing/invalid {col}")
     zz = pd.to_numeric(df["z"], errors="coerce")
     flag(zz <= 0, "z <= 0")
 

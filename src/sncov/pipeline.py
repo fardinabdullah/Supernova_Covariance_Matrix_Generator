@@ -17,7 +17,7 @@ from .config import Config
 from .cosmo import CosmoFit, fit_cosmology
 from .covariance import CovarianceResult, build_covariance
 from .merge import MergeResult, merge
-from .quality import apply_cuts
+from .quality import apply_cuts, required_errors
 from .readers import LightCurve, Loaded, LoadedMatrix, LoadedTable, load
 from .schema import DataLevel, missing_for
 from .standardize import ensure_mb, compute_mu, lc_variance, repair_blocks, salt_cov_blocks
@@ -150,6 +150,9 @@ def _salt_to_distance(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     sig_int = float(s.get("default", 0.1)) if isinstance(s, dict) else (0.10 if isinstance(s, str) else float(s))
     z = df["z"].to_numpy(float)
     out["mu_err"] = np.sqrt(var + sig_int ** 2 + (cfg.uncertainties.lensing_coeff * z) ** 2)
+    # a blank error stays blank, so that the row is removed and reported by the cuts
+    errs = df[required_errors(df, DataLevel.SALT)].to_numpy(float)
+    out.loc[~np.all(np.isfinite(errs) & (errs > 0), axis=1), "mu_err"] = np.nan
     return out
 
 
@@ -274,7 +277,10 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
 
     # 4 ------------------------------------------------------------- cuts
     with timer.stage("quality cuts"):
-        kept, removed = apply_cuts(df, cfg.cuts, level)
+        # errors may come from a supplied matrix instead of the table (see step 5)
+        sizes = {m.matrix.shape[0] for m in matrices}
+        errors_supplied = (3 * n_input in sizes) if level is DataLevel.SALT else             (n_input in sizes and supplied_matrix in ("auto", "total"))
+        kept, removed = apply_cuts(df, cfg.cuts, level, need_errors=not errors_supplied)
     say(f"quality cuts: kept {len(kept)} of {n_input}, removed {len(removed)}", 0.75)
     if len(kept) < 2:
         raise PipelineError(f"only {len(kept)} supernova(e) survive the cuts; cannot build a covariance")

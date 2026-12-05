@@ -247,7 +247,8 @@ peak brightness m_B, the stretch x1, the colour c and their errors.
 
 **Step 2: quality cuts.** Supernovae with unusual or poorly measured values are removed. The default limits are
 |x1| < 3, |c| < 0.3, x1 error < 1.5, peak-time error < 2 days and fit probability > 0.001. Each removed supernova is
-listed with the reason.
+listed with the reason. Supernovae without a valid measurement error (blank, zero or negative) are always removed,
+even with `--no-cuts`, unless a supplied matrix already holds the errors.
 
 **Step 3: distance.** The Tripp relation corrects the brightness for stretch and colour:
 
@@ -418,7 +419,7 @@ were about 10% too small (pull width 1.10, where 1.00 is perfect). Without the s
 
 | Command | What it does | Needs |
 |---|---|---|
-| `pytest` | 75 automated tests | internet for the light-curve tests, the first time |
+| `pytest` | 77 automated tests | internet for the light-curve tests, the first time |
 | `python tools/verify_matrix.py` | the Union3 comparison | nothing else |
 | `python tools/compare_with_pantheon.py` | the Pantheon+ comparison | Pantheon+ files, see `tools/prepare_public_datasets.py` |
 | `python tools/validate_all.py` | 75 checks of every feature | the public datasets |

@@ -142,7 +142,7 @@ systematics:
 
 ## Validation of the tool itself
 
-`pytest` runs 75 tests, including:
+`pytest` runs 77 tests, including:
 - column mapping for real catalogue layouts (Pantheon+, JLA, DES), every reader;
 - analytic checks (distance modulus vs. astropy, dμ/dz vs. numerical derivative, the
   Tripp-relation variance vs. the explicit formula, JLA-style 3N propagation, x0→mB Jacobian);
