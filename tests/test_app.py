@@ -1,4 +1,4 @@
-"""The web app end to end: upload -> estimate -> build -> results (in-process, no browser)."""
+"""The web app end to end: upload -> build -> results -> downloads (in-process, no browser)."""
 from pathlib import Path
 
 import pytest
@@ -14,7 +14,6 @@ def _upload_and_build(name: str, data: bytes) -> AppTest:
     assert not at.exception
     next(u for u in at.file_uploader if u.key == "data").upload(name, data, "text/csv").run()
     assert not at.exception
-    assert any("Estimated time" in m.value for m in at.markdown)
     next(b for b in at.button if b.label == "Build covariance matrix").click().run()
     assert not at.exception and not at.error, [e.value for e in at.error]
     thread = at.session_state["report_thread"]
@@ -24,9 +23,23 @@ def _upload_and_build(name: str, data: bytes) -> AppTest:
 
 def test_app_builds_from_salt_table(salt_csv):
     at = _upload_and_build("salt.csv", salt_csv.read_bytes())
-    assert any("covariance matrix" in s.value and "estimated" in s.value for s in at.success)
+    assert any("covariance matrix" in s.value and " in **" in s.value for s in at.success)
     assert at.session_state["result"].covariance.validation.passed
     assert (Path(at.session_state["outdir"]) / "report.html").exists()
+
+
+def test_downloads_offer_a_ready_zip_with_file_sizes(salt_csv):
+    import zipfile
+    at = _upload_and_build("salt.csv", salt_csv.read_bytes())
+    at.run()                                  # the background thread has finished: zip is ready
+    assert not at.exception
+    out = Path(at.session_state["outdir"])
+    z = out.parent / "sncov_results.zip"
+    with zipfile.ZipFile(z) as zf:            # zip holds every output file, figures and report included
+        assert sorted(zf.namelist()) == sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+    labels = [b.label for b in at.get("download_button")]
+    assert any(lb.startswith("Download everything (zip, ") and lb.endswith("B)") for lb in labels)
+    assert any(lb.startswith("covariance_total.cov · ") for lb in labels)
 
 
 @pytest.mark.network

@@ -46,8 +46,6 @@ class RunResult:
     log: List[str] = field(default_factory=list)
     timings: Dict[str, float] = field(default_factory=dict)     # seconds per stage
     scatter_fit: Optional[object] = None                        # ScatterFit when sigma_int: fit
-    estimate: Optional[object] = None                           # RuntimeEstimate made before the run
-    features: Dict = field(default_factory=dict)                # sizes used by the runtime estimator
     wall_seconds: Optional[float] = None                        # total wall time incl. export (set by the app)
 
     @property
@@ -89,11 +87,6 @@ class RunResult:
         self.provenance["total_s"] = round(sum(self.timings.values()), 4)
         if "provenance" in files:   # rewrite so it includes this stage's time
             write_json(files["provenance"], {**self.provenance, "log": self.log})
-        try:
-            from .estimate import record_run
-            record_run(self.features, {stage: seconds})
-        except Exception:
-            pass
 
 
 def _sha256(path: Path) -> str:
@@ -371,15 +364,6 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
 
     with timer.stage("provenance"):
         hashes = [{"file": p.name, "bytes": p.stat().st_size, "sha256": _sha256(p)} for p in files if p.exists()]
-    features = {
-        "n_input": n_input, "n_used": cov.n, "n_lc": n_lc, "n_points": n_points,
-        "n_workers": _lc_workers(cfg, n_lc),
-        "n_base": merged.n_base if merged is not None else 0,
-        "k_sys": int(sum(len(s.vectors) if s.vectors else (1 if s.matrix is not None else 0)
-                         for s in cov.systematics if s.applied)),
-        "bytes": int(sum(h["bytes"] for h in hashes)),
-        "fit_sigma": scatter is not None, "fit_cosmo": cosmo is not None,
-    }
     prov = {
         "tool": "sncov", "version": __version__,
         "timestamp_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
@@ -395,13 +379,8 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
         prov["fitted_sigma_int"] = {"per_sample": {k: round(v, 5) for k, v in scatter.values.items()},
                                     "default": round(scatter.default, 5)}
     say(f"built in {timer.summary()}", 1.0)
-    try:
-        from .estimate import record_run
-        record_run(features, timer.stages)
-    except Exception:
-        pass
     return RunResult(cfg, [str(p) for p in files], level, cov, removed, lc_fits, lc_fail, merged, cosmo, prov, log,
-                     timings=dict(timer.stages), scatter_fit=scatter, features=features)
+                     timings=dict(timer.stages), scatter_fit=scatter)
 
 
 def _replace_total(cov: CovarianceResult, M: np.ndarray, cfg: Config) -> CovarianceResult:

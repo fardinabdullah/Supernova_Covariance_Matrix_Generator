@@ -120,9 +120,7 @@ Fits run in parallel on all cores but one (`n_jobs`), and m_B is reported on the
   cosmology: χ²/dof ≈ 1 means the error sizes are right; the app warns when it is far from 1 or Ωm is implausible.
 - **Per-sample intrinsic scatter fitting** (`sigma_int: fit`): each sample's σ_int is set so its Hubble
   residuals have χ²/dof = 1 (Pantheon+/JLA practice); fitted values are reported and saved in provenance.
-- **Build time, before and after**: an estimate is shown before building, scaled to *this* computer by a
-  short speed test and refined from earlier runs (stored locally in `~/.sncov/timing_history.json`);
-  every run reports how long it took, step by step, in the app, the CLI, the report and `provenance.json`.
+- **Build time**: every run reports how long it took, step by step, in the app, the CLI, the report and `provenance.json`.
 - **Survey error model** (`use_survey_error_model: true`): uses the per-supernova COVSCALE/COVADD columns of
   Pantheon+ and DES tables, needed to match their published error sizes (docs/METHOD.md §12).
 - **Reproducibility**: config + checksums + versions saved with every product.

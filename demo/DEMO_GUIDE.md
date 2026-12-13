@@ -84,7 +84,7 @@ give the same result.)*
 > reproduced."
 
 3. Drag **`B_salt_parameters.FITRES`** into the data box. It's detected as *"SNANA FITRES · Level B · 405 rows"*.
-4. Point at **⏱ Estimated time** under the Build button: "The tool estimates the build time for *this* computer with a short speed test, and it learns from every run." Click **Build covariance matrix**. The green message shows the real time next to the estimate. Then click **2 · Results**: the **Build time** tile and **Where the time went** show the breakdown.
+4. Click **Build covariance matrix**. The green message shows how long it took. Then click **2 · Results**: the **Build time** tile and **Where the time went** show the breakdown.
 
 Walk down the page:
 
@@ -113,7 +113,7 @@ Walk down the page:
 
 ---
 
-**Optional, the Union3 test (2087 SNe):** load `external\union3\union3_config.yaml` in the sidebar (it ticks **Fit σ_int per sample**) and upload `external\union3\union3_salt.csv`. The estimate is about 25 s. The result shows χ²/dof ≈ 1.04 and Ωm ≈ 0.349, against UNITY's 0.356, plus the fitted scatter of all 25 samples.
+**Optional, the Union3 test (2087 SNe):** load `external\union3\union3_config.yaml` in the sidebar (it ticks **Fit σ_int per sample**) and upload `external\union3\union3_salt.csv`. It takes about 30 s. The result shows χ²/dof ≈ 1.04 and Ωm ≈ 0.349, against UNITY's 0.356, plus the fitted scatter of all 25 samples.
 
 ## Scenario 3: distances with no header, level C (1 minute)
 
@@ -132,7 +132,7 @@ Walk down the page:
 2. Open **"Merge with a published sample"** (right side):
    - *base table* ← `D_merge_with_pantheon\Pantheon+SH0ES.dat`
    - *base covariance* ← `D_merge_with_pantheon\Pantheon+SH0ES_STAT+SYS.cov` (33 MB, takes a few seconds to upload)
-3. **Build**. The estimate appears beforehand (about 15–20 s, mostly reading the 33 MB Pantheon+ matrix), so use the time to talk:
+3. **Build** (about 15–20 s, mostly reading the 33 MB Pantheon+ matrix). Use the time to talk:
 
 > "This is the real Pantheon+ release: 1701 light curves and its published 1701 by 1701 matrix.
 > New supernovae are added, and the links between the two samples come from the systematics they
@@ -148,7 +148,7 @@ Walk down the page:
 
 ## Close: Downloads (1 minute)
 
-Click **3 · Downloads** → **Download everything (zip)**.
+Click **3 · Downloads** → **Download everything (zip, …)**. Each button shows its file size.
 
 > "Everything comes out in standard formats: the Pantheon-style .cov, NumPy, FITS and CSV, with
 > each component separately. There's also a Hubble table, the error budget, validation and

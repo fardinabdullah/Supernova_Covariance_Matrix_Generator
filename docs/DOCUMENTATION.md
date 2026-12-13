@@ -112,14 +112,16 @@ Start it with `sncov app`, or on Windows by double-clicking `Start_SN_Covariance
 2. **Load data.** In the tab **1 · Data**, drop one or more files into **Supernova data**.
 3. **Check what was recognised.** **Detected inputs** shows the format, the data level and how each column was
    understood. If a column is wrong or missing, choose the right one from the lists.
-4. **Build.** Read the estimated time, then click **Build covariance matrix**.
+4. **Build.** Click **Build covariance matrix**. The green message says how long it took.
 5. **Look at the results** in the tab **2 · Results**:
    - **Validation** says whether the matrix is mathematically valid.
    - **Covariance matrix** and **Matrix values** show the matrix as an image and as numbers, up to 10 × 10 at a time.
    - **Hubble diagram** shows distance against redshift.
    - **Error budget** shows how much each error source contributes.
    - **Consistency check** shows whether the error sizes fit the data.
-6. **Save** everything as one zip file from the tab **3 · Downloads**.
+6. **Save** everything as one zip file from the tab **3 · Downloads**, or single files. Each button shows the
+   file's size. For large samples the zip is prepared in the background for up to a minute; the button
+   says **Preparing the zip of everything…** until then (click **Refresh downloads**).
 
 To add your supernovae to a published sample such as Pantheon+, open **Merge with a published sample** in the first
 tab and load its table and its matrix.
@@ -474,7 +476,7 @@ src/sncov/
   export.py        output files
   report.py        HTML report          plots.py   its figures
   viewer.py        10 x 10 matrix window
-  estimate.py      time estimate        timing.py  time measurement
+  timing.py        time measurement
   simulate.py      simulated supernovae
   app.py           web app              cli.py     command line
 tests/             automated tests

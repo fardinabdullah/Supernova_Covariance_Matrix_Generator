@@ -139,10 +139,7 @@ def _table(df: pd.DataFrame, max_rows: int = 200, floatfmt: str = "{:.5g}") -> s
 def _timing_line(run) -> str:
     from .timing import format_seconds
     total = sum(run.timings.values())
-    est = getattr(run, "estimate", None)
     line = f"Total {format_seconds(total)} on {run.provenance.get('host', 'this computer')}"
-    if est is not None:
-        line += f"; estimated beforehand: {est.text()}"
     return line + ". The figures and this report are timed up to the moment they started being written."
 
 

@@ -76,23 +76,6 @@ def cmd_build(args) -> int:
     import time
     from .timing import format_seconds
     formats = [f.strip() for f in args.formats.split(",") if f.strip()]
-    estimate = None
-    try:   # estimate before building (scaled to this computer, refined by earlier runs)
-        from .estimate import estimate_for_inputs
-        from .readers import load
-        from .scatter import wants_fit
-        items = [x for f in args.files for x in load(f, overrides=cfg.columns, prefer=cfg.prefer_level)]
-        base_n = 0
-        if args.base:
-            from .readers import LoadedTable
-            bt = [x for x in load(args.base[0], prefer="C") if isinstance(x, LoadedTable)]
-            base_n = len(bt[0].df) if bt else 0
-        estimate = estimate_for_inputs(items, base_n=base_n, fit_sigma=wants_fit(cfg),
-                                       fit_cosmo=not args.no_cosmo, csv="csv" in formats, lc_cfg=cfg.lightcurve)
-        print(f"Estimated time: {estimate.text()}  ({estimate.basis()})", flush=True)
-    except Exception:
-        pass
-
     t0 = time.perf_counter()
     try:
         res = run(args.files, cfg, metadata=args.meta, base=args.base, supplied_matrix=args.supplied_matrix,
@@ -101,7 +84,7 @@ def cmd_build(args) -> int:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
     files = res.export(args.output, formats=formats, report=not args.no_report, figures=not args.no_figures)
-    res.estimate, res.wall_seconds = estimate, time.perf_counter() - t0
+    res.wall_seconds = time.perf_counter() - t0
     v = res.covariance.validation
     print(f"\nN = {res.covariance.n} supernovae   {v.summary()}")
     print(res.covariance.error_budget().to_string(index=False, float_format=lambda x: f"{x:.4f}"))
@@ -111,8 +94,7 @@ def cmd_build(args) -> int:
     for k, p in files.items():
         print(f"  {k:>14}: {Path(p).name}")
     steps = " · ".join(f"{k} {format_seconds(s)}" for k, s in res.timings.items() if s >= 0.005)
-    print(f"\nDone in {format_seconds(res.wall_seconds)}"
-          + (f" (estimated {estimate.text()})" if estimate else "") + f"\n  {steps}")
+    print(f"\nDone in {format_seconds(res.wall_seconds)}\n  {steps}")
     return 0 if v.passed else 1
 
 

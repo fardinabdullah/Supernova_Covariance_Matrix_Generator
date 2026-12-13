@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import io
 import tempfile
 import zipfile
 from pathlib import Path
@@ -74,13 +73,31 @@ def _chart(fig, title: str, height: int = 480, caption: str = ""):
                     config={"displaylogo": False})
 
 
-def _zip_dir(d: Path) -> bytes:
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+def _zip_dir(d: Path, dest: Path) -> Path:
+    """Zip every file of `d` into `dest` (written next to `d`, never inside it).
+
+    Written once per build in the background: zipping a large sample (Union3: ~300 MB of
+    matrices) takes tens of seconds, far too long to repeat on every rerun of the page."""
+    tmp = dest.with_suffix(".part")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:   # matrices barely compress
         for p in sorted(d.rglob("*")):
             if p.is_file():
                 z.write(p, p.relative_to(d))
-    return buf.getvalue()
+    tmp.replace(dest)
+    return dest
+
+
+def _size(n: int) -> str:
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if n < 1000 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "bytes" else f"{n:.1f} {unit}"
+        n /= 1000
+    return f"{n:.1f} GB"
+
+
+def _reader(p: Path):
+    """Read the file only when its download button is clicked, not on every rerun."""
+    return lambda: p.read_bytes()
 
 
 # ---------------------------------------------------------------- sidebar: configuration
@@ -245,25 +262,6 @@ def main():
                                  help="N×N with SN names; large and slow for big samples. .cov, .npz and .fits are always written.")
         go_btn = opt3.button("Build covariance matrix", type="primary", disabled=not paths, width="stretch")
 
-        # ---- estimate before building (scaled to this computer, refined by earlier runs)
-        estimate = None
-        if detected:
-            from sncov.estimate import estimate_for_inputs
-            from sncov.scatter import wants_fit
-            base_n = 0
-            if base_tab is not None:
-                try:
-                    bt = [x for x in load(_save_uploads([base_tab], "base")[0], prefer="C") if isinstance(x, LoadedTable)]
-                    base_n = len(bt[0].df) if bt else 0
-                except Exception:
-                    base_n = 0
-            estimate = estimate_for_inputs(detected, base_n=base_n if base_cov is not None else 0,
-                                           fit_sigma=wants_fit(cfg), fit_cosmo=cosmo_model != "none", csv=want_csv,
-                                           lc_cfg=cfg.lightcurve, report=False)   # figures/report are written in the background
-            opt3.markdown(f"<div style='font-size:14px;opacity:.85;margin-top:6px'>⏱ Estimated time: "
-                          f"<b>{estimate.text()}</b> on this computer</div>", unsafe_allow_html=True)
-            opt3.caption(estimate.basis())
-
         if go_btn:
             import time
             from sncov.timing import format_seconds
@@ -283,18 +281,23 @@ def main():
                 if out.exists():
                     import shutil
                     shutil.rmtree(out)
+                zip_path = _workdir() / "sncov_results.zip"
+                zip_path.unlink(missing_ok=True)
                 bar.progress(0.93, text="writing matrices and tables")
                 res.export_data(out, formats=("cov", "npz", "fits", "csv") if want_csv else ("cov", "npz", "fits"))
-                res.estimate = estimate
                 res.wall_seconds = time.perf_counter() - t_start
                 # figures + HTML report are not needed to show results: finish them in the background
                 import threading
 
-                def _finish(r=res, o=out):
+                def _finish(r=res, o=out, z=zip_path):
                     try:
                         r.export_report(o)
                     except Exception as exc:          # reported in the Downloads tab
                         r.report_error = str(exc)
+                    try:                              # zip last, so it contains the figures and the report
+                        _zip_dir(o, z)
+                    except Exception as exc:
+                        r.zip_error = str(exc)
                 th = threading.Thread(target=_finish, name="sncov-report", daemon=True)
                 th.start()
                 st.session_state.report_thread = th
@@ -305,10 +308,7 @@ def main():
                 if res.merged is not None:
                     nm = res.merged.n_base + res.merged.n_new
                     msg += f" and merged it with the published sample into a {nm}×{nm} matrix"
-                took = f" in **{format_seconds(res.wall_seconds)}**"
-                if estimate is not None:
-                    took += f" (estimated {estimate.text()})"
-                st.success(msg + took + ". Open the Results tab.")
+                st.success(msg + f" in **{format_seconds(res.wall_seconds)}**. Open the Results tab.")
             except PipelineError as e:
                 st.error(str(e))
             except Exception as e:
@@ -325,9 +325,10 @@ def main():
             st.info("Nothing to download yet.")
         else:
             th = st.session_state.get("report_thread")
-            if th is not None and th.is_alive():
-                st.info("⏳ The figures and the HTML report are still being written in the background "
-                        "(a few seconds). Matrices and tables below are ready now.")
+            busy = th is not None and th.is_alive()
+            if busy:
+                st.info("⏳ The figures, the HTML report and the zip of everything are still being prepared "
+                        "in the background (large samples take up to a minute). The files below are ready now.")
                 if st.button("Refresh downloads"):
                     st.rerun()
             elif getattr(res, "report_error", None):
@@ -336,7 +337,8 @@ def main():
                 from sncov.timing import format_seconds
                 st.caption(f"Figures and report finished in the background in "
                            f"{format_seconds(res.timings['figures & report'])}.")
-            show_downloads(Path(st.session_state.outdir))
+            show_downloads(Path(st.session_state.outdir), _workdir() / "sncov_results.zip", busy,
+                           getattr(res, "zip_error", None))
     with t_help:
         show_help()
 
@@ -350,9 +352,7 @@ def show_results(res):
              ("Data level", res.level.value, res.level.label.split(" - ")[-1])]
     from sncov.timing import format_seconds
     wall = getattr(res, "wall_seconds", None) or sum(res.timings.values())
-    est = getattr(res, "estimate", None)
-    tiles.append(("Build time", format_seconds(wall),
-                  f"estimated {est.text()}" if est is not None else "incl. writing all outputs"))
+    tiles.append(("Build time", format_seconds(wall), "measured, incl. writing the matrices"))
     st.markdown(
         "<style>.sncov-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:8px 0 16px}"
         ".sncov-tile{border:1px solid rgba(128,128,128,.25);border-radius:10px;padding:12px 14px}"
@@ -370,8 +370,6 @@ def show_results(res):
         rows = [{"step": k, "seconds": round(s, 3), "share": f"{100 * s / max(wall, 1e-9):.0f}%"}
                 for k, s in res.timings.items()]
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-        if est is not None:
-            st.caption(f"Estimate before the run: {est.text()} ({est.breakdown()}). {est.basis()}")
     if getattr(res, "scatter_fit", None) is not None:
         sf = res.scatter_fit
         with st.expander(f"Fitted intrinsic scatter per sample ({len(sf.values)} samples)", expanded=True):
@@ -606,15 +604,27 @@ def show_window(res):
                            key="win_dl")
 
 
-def show_downloads(out: Path):
-    st.download_button("⬇ Download everything (zip)", _zip_dir(out), "sncov_results.zip", "application/zip",
-                       type="primary")
-    st.caption("Includes matrices in .cov / .npz / .fits / .csv, the Hubble table, error budget, "
-               "validation & provenance JSON, the exact config and an HTML report.")
+def show_downloads(out: Path, zip_path: Path, busy: bool = False, zip_error: str | None = None):
     files = sorted(p for p in out.rglob("*") if p.is_file())
+    total = sum(p.stat().st_size for p in files)
+    # Buttons read their file only when clicked (deferred data) and don't rerun the page
+    # (on_click="ignore"): a rerun would replace the download link while the browser is fetching it.
+    if zip_path.exists() and not busy:
+        st.download_button(f"Download everything (zip, {_size(zip_path.stat().st_size)})", _reader(zip_path),
+                           "sncov_results.zip", "application/zip", type="primary", icon=":material/download:",
+                           on_click="ignore", key="dl_zip")
+    elif zip_error:
+        st.warning(f"The zip could not be written ({zip_error}). Download the files one by one below.")
+    else:
+        st.button("Preparing the zip of everything…", type="primary", disabled=True, key="dl_zip_wait")
+    st.caption(f"{len(files)} files, {_size(total)} in total. Matrices in .cov / .npz / .fits"
+               + (" / .csv" if any(p.suffix == ".csv" and p.stem.startswith("covariance") for p in files) else "")
+               + ", the Hubble table, error budget, validation & provenance JSON, the exact config and an HTML report."
+               + (" Large files take a moment to start downloading." if total > 50e6 else ""))
     cols = st.columns(3)
     for i, p in enumerate(files):
-        cols[i % 3].download_button(str(p.relative_to(out)), p.read_bytes(), p.name, key=f"dl_{p}")
+        cols[i % 3].download_button(f"{p.relative_to(out).as_posix()} · {_size(p.stat().st_size)}", _reader(p),
+                                    p.name, on_click="ignore", key=f"dl_{p}")
 
 
 def show_help():

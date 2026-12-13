@@ -1,10 +1,9 @@
-"""Build timing, runtime estimate, and per-sample sigma_int fitting."""
+"""Build timing and per-sample sigma_int fitting."""
 import numpy as np
 import pandas as pd
 import pytest
 
 import sncov
-import sncov.estimate as est
 from sncov.config import Config
 from sncov.simulate import simulate_salt_sample
 from sncov.timing import StageTimer, format_seconds
@@ -30,25 +29,6 @@ def test_run_records_timings_and_provenance(tmp_path, salt_csv):
     import json
     prov = json.loads((tmp_path / "o" / "provenance.json").read_text())
     assert "export" in prov["timings_s"] and prov["total_s"] >= prov["build_s"]
-
-
-def test_estimate_scales_and_learns():
-    small = est.estimate_runtime(100)
-    big = est.estimate_runtime(3000)
-    assert 0 < small.total < big.total
-    lc = est.estimate_runtime(100, n_lc=100, n_points=6000)
-    dense = est.estimate_runtime(100, n_lc=100, n_points=60000)
-    par = est.estimate_runtime(100, n_lc=100, n_points=60000, n_workers=4)
-    assert small.total < lc.total < dense.total          # cost follows the number of points ...
-    assert par.total < dense.total / 2                   # ... and is shared between workers
-    assert small.learned_stages == 0 and "under a second" != big.text()
-    # a run that took 3x the prediction pulls the next estimate up for that stage
-    feats = small.features
-    pred = small.stages["export"]
-    est.record_run(feats, {"export": 3 * pred})
-    again = est.estimate_runtime(100)
-    assert again.learned_stages == 1
-    assert again.stages["export"] == pytest.approx(3 * pred, rel=0.05)
 
 
 def test_sigma_int_fit_recovers_per_sample_scatter(tmp_path):
