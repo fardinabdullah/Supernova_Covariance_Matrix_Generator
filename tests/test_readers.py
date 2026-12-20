@@ -151,6 +151,18 @@ def test_snana_ascii_lightcurve_and_zip(tmp_path):
     assert t.level is DataLevel.LIGHTCURVE and [l.name for l in t.lightcurves] == ["2099abc", "2099abd"]
 
 
+def test_zip_skips_snana_release_housekeeping_files(tmp_path):
+    # SNANA releases (e.g. Pantheon+ CfA3_DJ20) ship .LIST/.README/.IGNORE next to the light curves
+    z = tmp_path / "release.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("r/SN1.DAT", SNANA_LC)
+        zf.writestr("r/r.LIST", "SN1.DAT\nSN2.DAT\n")
+        zf.writestr("r/r.README", "Light curves of a survey, see the paper\n")
+        zf.writestr("r/r.IGNORE", "")
+    t = only_table(load(z))
+    assert t.level is DataLevel.LIGHTCURVE and len(t.lightcurves) == 1
+
+
 def test_zip_slip_rejected(tmp_path):
     z = tmp_path / "evil.zip"
     with zipfile.ZipFile(z, "w") as zf:

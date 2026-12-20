@@ -219,7 +219,7 @@ def main():
                     st.error(f"**{p.name}** — cannot read: {e}")
                     continue
                 detected.extend(items)
-                for it in items:
+                for j, it in enumerate(items):
                     if isinstance(it, LoadedMatrix):
                         st.info(f"**{p.name}** — {it.fmt}: {it.matrix.shape[0]}×{it.matrix.shape[1]} matrix")
                         continue
@@ -242,7 +242,7 @@ def main():
                         for i, fld in enumerate(shown):
                             cur = inv.get(fld, "—")
                             choice = cols[i % 4].selectbox(fld, src_cols, index=src_cols.index(cur) if cur in src_cols else 0,
-                                                           key=f"map_{p.name}_{fld}")
+                                                           key=f"map_{p.name}_{j}_{fld}")  # a zip can hold several tables
                             if choice != "—" and choice != cur:
                                 overrides[fld] = choice
                         if lvl is DataLevel.LIGHTCURVE:

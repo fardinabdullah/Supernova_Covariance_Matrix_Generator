@@ -28,6 +28,19 @@ def test_app_builds_from_salt_table(salt_csv):
     assert (Path(at.session_state["outdir"]) / "report.html").exists()
 
 
+def test_zip_with_several_unrecognised_tables_does_not_crash(tmp_path):
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:            # two tables the app cannot classify, one zip
+        zf.writestr("notes_a.csv", "foo,bar\n1,2\n")
+        zf.writestr("notes_b.csv", "foo,baz\n3,4\n")
+    at = AppTest.from_file(str(APP), default_timeout=60).run()
+    next(u for u in at.file_uploader if u.key == "data").upload("mixed.zip", buf.getvalue(), "application/zip").run()
+    assert not at.exception
+    assert sum("Columns not recognised" in w.value for w in at.warning) == 2
+
+
 def test_downloads_offer_a_ready_zip_with_file_sizes(salt_csv):
     import zipfile
     at = _upload_and_build("salt.csv", salt_csv.read_bytes())

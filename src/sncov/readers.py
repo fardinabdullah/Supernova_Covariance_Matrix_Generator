@@ -526,6 +526,11 @@ def _load_npz(path: Path) -> List[Loaded]:
     return out[:1] if chosen else out
 
 
+#: files that SNANA data releases ship next to the light curves (.LIST = file
+#: names, .README = notes, .IGNORE = names to skip); they are not data
+_SNANA_HOUSEKEEPING = {".list", ".readme", ".ignore"}
+
+
 def _safe_extract(zf: zipfile.ZipFile, dest: Path) -> List[Path]:
     paths = []
     root = dest.resolve()
@@ -571,6 +576,8 @@ def load(path: PathLike, overrides: Optional[Mapping[str, str]] = None,
             lcs: List[LightCurve] = []
             for m in sorted(members):
                 if m.name.startswith(".") or "__MACOSX" in m.parts:
+                    continue
+                if m.suffix.lower() in _SNANA_HOUSEKEEPING:     # file lists and notes, not data
                     continue
                 try:
                     sub = load(m, overrides, prefer, matrix_is_inverse)
