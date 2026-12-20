@@ -185,6 +185,8 @@ gives 0.356 +- 0.027 in sncov (published 0.356 +0.028/-0.026).
   every tab, with real numbers, for readers without a physics background.
 - [docs/sncov_documentation.pdf](docs/sncov_documentation.pdf) — DOCUMENTATION.md as a printable PDF.
 - [docs/sncov_beginners_guide.pdf](docs/sncov_beginners_guide.pdf) — a short beginner's guide to using the app.
+- [docs/sncov_study_guide.pdf](docs/sncov_study_guide.pdf) — a 70-page study guide: the physics, the software, every
+  feature and the mathematics, written to prepare a presentation (state of 5 December 2026).
 
 Rebuild the PDFs with `python docs/build/build_docs.py`.
 
