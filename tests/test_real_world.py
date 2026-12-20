@@ -2,7 +2,7 @@
 
 Each test reproduces, in miniature, a property of the published files that the
 synthetic data did not have.  If the real files are present in
-external/pantheon_plus/ an end-to-end check against the published analysis
+demo/D_merge_with_pantheon/ an end-to-end check against the published analysis
 also runs.
 """
 from pathlib import Path
@@ -19,7 +19,7 @@ from sncov.schema import DataLevel, canonicalize, map_columns, to_numeric_canoni
 from sncov.standardize import ensure_mb, lc_variance, repair_blocks, salt_cov_blocks
 from sncov.validation import validate
 
-PANTHEON = Path(__file__).resolve().parents[1] / "external" / "pantheon_plus"
+PANTHEON = Path(__file__).resolve().parents[1] / "demo" / "D_merge_with_pantheon"
 
 
 def test_text_rounded_matrix_counts_as_symmetric():

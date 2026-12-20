@@ -675,7 +675,7 @@ src/sncov/
   viewer.py        10 × 10 matrix window             timing.py      stage timing
   simulate.py      simulated data                    app.py, cli.py web app and command line
 tests/        automated tests            tools/       verification and data preparation
-examples/     example data and public-dataset configurations
+examples/     public-dataset configurations and download links
 demo/         demonstration files        external/    Pantheon+ and Union3 reference files
 validation/   last full verification     docs/        documentation and its sources
 ```

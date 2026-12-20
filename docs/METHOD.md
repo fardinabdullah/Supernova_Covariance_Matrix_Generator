@@ -294,7 +294,7 @@ Every run writes:
 
 The public release (`Pantheon+SH0ES.dat`, 1701 light curves; `Pantheon+SH0ES_STAT+SYS.cov`,
 1701 × 1701) was run through sncov in two independent ways.
-`tests/test_real_world.py` repeats both whenever the files are in `external/pantheon_plus/`.
+`tests/test_real_world.py` repeats both whenever the files are in `demo/D_merge_with_pantheon/`.
 
 **Route C: published distances + published matrix, cut z > 0.01.**
 sncov selects the same **1590** SNe as the Pantheon+ cosmology analysis. The matrix it

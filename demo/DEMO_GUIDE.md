@@ -15,7 +15,7 @@ Each step has **what to click** and **what to say**.
    offline use.
 3. Open the folder **`F:\CMG\demo`** in File Explorer. You'll drag files from here into the browser.
 4. In the meeting, maximise the browser and zoom to about 110% (Ctrl +) so people can read it.
-5. Optional backup: open `F:\CMG\examples\demo_output\report.html` in a second tab in case the
+5. Optional backup: open `F:\CMG\demo\backup_report.html` in a second tab in case the
    network or app has a problem.
 
 | Demo file | Data level | What it shows |
@@ -177,4 +177,4 @@ Click **3 · Downloads** → **Download everything (zip, …)**. Each button sho
 | "Port 8501 is already in use" | An old copy is still running. Close all black windows (or restart the PC) and start again. |
 | Light-curve fit fails with a download error | The first SALT3 use needs internet. Do the rehearsal the day before so it's cached. |
 | Page looks stuck | Wait for the progress bar (the merge takes ~40 s); otherwise press F5 and repeat the step. |
-| Anything else | Open the backup `examples\demo_output\report.html`. |
+| Anything else | Open the backup `demo\backup_report.html`. |

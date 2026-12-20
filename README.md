@@ -34,9 +34,9 @@ data server the first time they are used (they are cached afterwards).
 ## Quick start
 
 ```powershell
-sncov simulate -o demo --lightcurves 5     # write demo files in several formats
-sncov inspect demo\demo_salt_params.FITRES # see how a file is interpreted
-sncov build demo\demo_salt_params.csv -o results
+sncov inspect demo\B_salt_parameters.FITRES   # see how a file is interpreted
+sncov build demo\B_salt_parameters.FITRES -o results
+sncov simulate -o sim --lightcurves 5      # write extra simulated files in several formats
 sncov app                                  # open the web interface (http://localhost:8501)
 sncov view results\covariance_total.cov --table results\hubble_table.csv --size 10   # print matrix values
 ```
@@ -210,7 +210,7 @@ src/sncov/
   cli.py           command line   app.py     web interface
   simulate.py      synthetic samples with known truth
 tests/             pytest suite
-examples/          demo data
+examples/          configurations and download links for public datasets
 ```
 
 ## References

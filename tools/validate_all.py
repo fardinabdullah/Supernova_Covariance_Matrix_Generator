@@ -726,7 +726,7 @@ def main():
         return at, at.session_state["result"], problems, has_zip and report
 
     DP = DEMO / "D_merge_with_pantheon"
-    PT = ROOT / "external/pantheon_plus/Pantheon+SH0ES.dat"
+    PT = DEMO / "D_merge_with_pantheon/Pantheon+SH0ES.dat"
     scen = [("1: raw light curves", dict(files=[DEMO / "A_raw_lightcurves.csv"])),
             ("1 (optional): SNANA zip", dict(files=[DEMO / "A_raw_lightcurves_SNANA.zip"])),
             ("2: SALT parameters with a survey configuration", dict(files=[DEMO / "B_salt_parameters.FITRES"], cfg=DEMO / "survey_config.yaml")),
