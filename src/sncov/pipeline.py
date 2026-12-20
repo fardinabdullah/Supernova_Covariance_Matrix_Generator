@@ -46,6 +46,8 @@ class RunResult:
     log: List[str] = field(default_factory=list)
     timings: Dict[str, float] = field(default_factory=dict)     # seconds per stage
     scatter_fit: Optional[object] = None                        # ScatterFit when sigma_int: fit
+    eta_cov: Optional[object] = None                            # EtaCovariance: the matrix before alpha, beta (levels A, B)
+    param_fit: Optional[object] = None                          # ParameterFitResult: H0, Omega_m, w, alpha, beta, M
     wall_seconds: Optional[float] = None                        # total wall time incl. export (set by the app)
 
     @property
@@ -361,6 +363,28 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
         except Exception as e:  # never fail a run because of the sanity fit
             say(f"cosmology check skipped: {e}")
 
+    # 9 ------------------------------------------- (mB, x1, c) blocks and parameter fit
+    etac = None
+    if level is DataLevel.SALT and supplied_total is None:
+        from .etacov import build_eta_covariance
+        with timer.stage("(mB, x1, c) covariance"):
+            etac = build_eta_covariance(cov, cfg, eta_cov=eta)
+        say(f"(mB, x1, c) covariance blocks: reproduce the distance covariance to {etac.max_rel_diff:.1e} (relative)")
+        for nt in etac.notes:
+            say(nt)
+    pfit = None
+    if cfg.fit.enabled and cov.validation.cholesky_ok and cov.n >= 3:
+        from .paramfit import fit_parameters
+        try:
+            with timer.stage("parameter fit"):
+                pfit = fit_parameters(cov.table, cov.cov, cfg.fit, cfg.standardization, cfg.fiducial,
+                                      eta=etac, model=cosmo_model if cosmo_model in ("LCDM", "wCDM") else None)
+            say(f"parameter fit: {pfit.summary()}", 0.97)
+            for nt in pfit.notes:
+                say(f"  {nt}")
+        except Exception as e:  # report, never fail the matrix build
+            say(f"parameter fit failed: {type(e).__name__}: {e}")
+
     with timer.stage("provenance"):
         hashes = [{"file": p.name, "bytes": p.stat().st_size, "sha256": _sha256(p)} for p in files if p.exists()]
     prov = {
@@ -378,8 +402,10 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
         prov["fitted_sigma_int"] = {"per_sample": {k: round(v, 5) for k, v in scatter.values.items()},
                                     "default": round(scatter.default, 5)}
     say(f"built in {timer.summary()}", 1.0)
+    if pfit is not None:
+        prov["parameter_fit"] = pfit.to_dict()
     return RunResult(cfg, [str(p) for p in files], level, cov, removed, lc_fits, lc_fail, merged, cosmo, prov, log,
-                     timings=dict(timer.stages), scatter_fit=scatter)
+                     timings=dict(timer.stages), scatter_fit=scatter, eta_cov=etac, param_fit=pfit)
 
 
 def _replace_total(cov: CovarianceResult, M: np.ndarray, cfg: Config) -> CovarianceResult:

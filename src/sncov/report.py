@@ -90,6 +90,12 @@ def export_run(run: "RunResult", outdir, formats: Sequence[str] = ("cov", "npz",
     if run.merged is not None:
         files["merged_cov"] = export.write_cov(out / "merged_covariance.cov", run.merged.cov)
         files["merged_table"] = export.write_table(out / "merged_table.csv", run.merged.table)
+    if run.eta_cov is not None and ("npz" in formats or "eta" in formats):
+        # the matrix before alpha and beta: six N x N blocks (JLA form) + the light-curve parameters
+        files["eta_cov"] = run.eta_cov.save(out / "covariance_mB_x1_c.npz")
+    if run.param_fit is not None and formats:
+        files["param_fit"] = export.write_json(out / "parameter_fit.json", run.param_fit.to_dict())
+        files["param_table"] = export.write_table(out / "parameter_fit.csv", run.param_fit.table())
     files["validation"] = export.write_json(out / "validation.json", {
         "total": cov.validation.to_dict(), "repair": cov.repair,
         "merged": run.merged.validation.to_dict() if run.merged else None})
@@ -167,6 +173,16 @@ def render_html(run: "RunResult", imgs: Dict[str, str]) -> str:
         f"<figcaption>{k.replace('_', ' ').capitalize()}</figcaption></figure>" for k, b in imgs.items())
     cosmo = f"<p>{html.escape(run.cosmology.summary())}</p><p class='muted'>Sanity check only (dM absorbs the H0–M degeneracy); not a cosmological result.</p>" \
         if run.cosmology else "<p class='muted'>not run</p>"
+    pf = run.param_fit
+    if pf is not None:
+        h0 = {"calibrators": f"H0 from {pf.n_calibrators} calibrator supernovae (independent distances)",
+              "M prior": "H0 from the prior on M", "none": "H0 not measured (no calibrators, no M prior): "
+                                                           "M is quoted for H0 = 70"}[pf.h0_method]
+        pfit = (f"<p>{html.escape(pf.model)}, {pf.n_sn} supernovae; χ²/dof = {pf.chi2:.1f}/{pf.ndof} = "
+                f"{pf.chi2_red:.3f}. {html.escape(h0)}.</p>{_table(pf.table(), floatfmt='{:.5g}')}"
+                + "".join(f"<p class='muted'>{html.escape(x)}</p>" for x in pf.notes))
+    else:
+        pfit = "<p class='muted'>not run</p>"
     merged = ""
     if run.merged is not None:
         m = run.merged
@@ -214,6 +230,7 @@ pre{{background:var(--panel);border:1px solid var(--line);border-radius:8px;padd
 <h2>Figures</h2><div class="figs">{fig_html}</div>
 <h2>Error budget</h2>{_table(budget)}
 <h2>Systematics</h2>{_table(syst)}
+<h2>Parameter fit (H0, Ωm, α, β, M)</h2>{pfit}
 <h2>Cosmology sanity check</h2>{cosmo}
 {merged}
 {lc}

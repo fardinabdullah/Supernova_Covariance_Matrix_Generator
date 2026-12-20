@@ -20,6 +20,8 @@ column       per-SN shifts supplied in the data (delta column or shifted-mu colu
 matrix       external N x N matrix file (in input row order) added as-is
 eta_derivatives  per-SN 1-sigma shifts of (mB, x1, c), array (N, 3, K) in an .npz
              (Union3 d_mBx1c_dcalib, JLA-style calibration derivatives)
+alpha_beta_blocks  six N x N blocks of the (mB, x1, c) covariance as published by JLA
+             (files: {v0, va, vb, v0a, v0b, vab}), combined for the current alpha, beta
 """
 from __future__ import annotations
 
@@ -35,6 +37,15 @@ from .cosmo import dmu_dz
 from .schema import DataLevel
 from .standardize import compute_mu, host_correction
 
+AB_KEYS = ("v0", "va", "vb", "v0a", "v0b", "vab")
+
+
+def combine_ab(blocks: Dict[str, np.ndarray], alpha: float, beta: float) -> np.ndarray:
+    """C_mu = V0 + a^2 Va + b^2 Vb + 2a V0a - 2b V0b - 2ab Vab   (Betoule+2014, JLA)."""
+    g = lambda k: blocks.get(k, 0.0)
+    return (g("v0") + alpha ** 2 * g("va") + beta ** 2 * g("vb") + 2 * alpha * g("v0a")
+            - 2 * beta * g("v0b") - 2 * alpha * beta * g("vab"))
+
 
 @dataclass
 class SystematicResult:
@@ -45,6 +56,12 @@ class SystematicResult:
     applied: bool = True
     note: str = ""
     doc: str = ""
+    # the same shifts in (mB, x1, c), one (N, 3) array per vector, for systematics that act on the
+    # light-curve parameters; None for shifts of mu itself.  Used to rebuild C for other alpha, beta.
+    eta_vectors: Optional[List[np.ndarray]] = None
+    alpha_beta_shift: bool = False      # a shift of alpha or beta: replaced by fitting them
+    # JLA-style blocks {v0, va, vb, v0a, v0b, vab}: C = V0 + a^2 Va + b^2 Vb + 2a V0a - 2b V0b - 2ab Vab
+    ab_blocks: Optional[Dict[str, np.ndarray]] = None
 
     @property
     def rms_mag(self) -> float:
@@ -59,7 +76,8 @@ def _skip(spec, why) -> SystematicResult:
                             applied=False, note=why, doc=spec.get("doc", ""))
 
 
-def _from_vectors(spec, vecs: List[np.ndarray], note: str = "") -> SystematicResult:
+def _from_vectors(spec, vecs: List[np.ndarray], note: str = "",
+                  eta: Optional[List[np.ndarray]] = None) -> SystematicResult:
     scale = float(spec.get("scale", 1.0))
     n = vecs[0].size
     M = np.zeros((n, n))
@@ -67,8 +85,9 @@ def _from_vectors(spec, vecs: List[np.ndarray], note: str = "") -> SystematicRes
         v = np.nan_to_num(np.asarray(v, float))
         M += np.outer(v, v)
     M *= scale ** 2
+    eta = [scale * np.nan_to_num(np.asarray(e, float)) for e in eta] if eta is not None else None
     return SystematicResult(spec.get("name", spec["type"]), spec["type"], M, vecs,
-                            note=note, doc=spec.get("doc", ""))
+                            note=note, doc=spec.get("doc", ""), eta_vectors=eta)
 
 
 def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Config,
@@ -84,16 +103,19 @@ def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Conf
     if t == "calibration":
         sig_default = float(spec.get("sigma", 0.01))
         per = spec.get("surveys") or {}
-        k = float(spec.get("dmb_dzp", 1.0)) - std.beta * float(spec.get("dc_dzp", 0.0))
+        dmb, dc = float(spec.get("dmb_dzp", 1.0)), float(spec.get("dc_dzp", 0.0))
+        k = dmb - std.beta * dc
+        etaof = lambda v: np.column_stack([dmb * v, np.zeros(n), dc * v])   # shift of (mB, x1, c)
         if spec.get("per_survey", True) and "survey" in df.columns:
             surv = df["survey"].astype(str).to_numpy()
-            vecs = []
+            vecs, etas = [], []
             for s in pd.unique(surv):
                 sig = float(per.get(str(s), sig_default))
                 vecs.append(sig * k * (surv == s).astype(float))
-            return _from_vectors(spec, vecs, f"{len(vecs)} survey(s): " + ", ".join(map(str, pd.unique(surv))))
+                etas.append(etaof(sig * (surv == s).astype(float)))
+            return _from_vectors(spec, vecs, f"{len(vecs)} survey(s): " + ", ".join(map(str, pd.unique(surv))), etas)
         note = "no survey column: one common zero point for all SNe" if spec.get("per_survey", True) else ""
-        return _from_vectors(spec, [sig_default * k * np.ones(n)], note)
+        return _from_vectors(spec, [sig_default * k * np.ones(n)], note, [etaof(sig_default * np.ones(n))])
 
     if t == "redshift":
         sig = float(spec.get("sigma", 4e-5))
@@ -106,7 +128,8 @@ def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Conf
         frac = float(spec.get("fraction", 0.05)); RB = float(spec.get("R_B", 4.1))
         ebv = df["mwebv"].to_numpy(float)
         # under-corrected extinction: mB fainter by R_B dE, colour redder by dE
-        return _from_vectors(spec, [frac * ebv * (RB - std.beta)])
+        d = frac * np.nan_to_num(ebv)
+        return _from_vectors(spec, [d * (RB - std.beta)], eta=[np.column_stack([RB * d, np.zeros(n), d])])
 
     if t == "biascor":
         if "biascor" not in df.columns or not std.use_biascor:
@@ -134,7 +157,9 @@ def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Conf
             return _from_vectors(spec, [-sig * np.ones(n)])
         if par in ("alpha", "beta", "M"):
             v = compute_mu(df, std, **{par: getattr(std, par) + sig}) - compute_mu(df, std)
-            return _from_vectors(spec, [v])
+            r = _from_vectors(spec, [v])
+            r.alpha_beta_shift = par in ("alpha", "beta")
+            return r
         return _skip(spec, f"unknown parameter '{par}'")
 
     if t == "column":
@@ -172,10 +197,37 @@ def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Conf
         Mk = Mk[:, keep]
         scale = float(spec.get("scale", 1.0))
         M = (scale ** 2) * (Mk @ Mk.T)
+        Dk = D[:, :, keep]
         return SystematicResult(spec.get("name", "eta_derivatives"), t, M, [Mk[:, j] for j in range(Mk.shape[1])],
+                                eta_vectors=[scale * Dk[:, :, j] for j in range(Dk.shape[2])],
                                 note=f"{Mk.shape[1]} systematics from {Path(path).name}"
                                      + (f" (e.g. {', '.join(np.array(names_k)[keep][:4])} ...)" if names_k else ""),
                                 doc=spec.get("doc", ""))
+
+    if t == "alpha_beta_blocks":
+        from .readers import LoadedMatrix, load
+        if level is not DataLevel.SALT:
+            return _skip(spec, "alpha/beta blocks need SALT parameters (level B)")
+        fl = spec.get("files") or {}
+        blocks = {}
+        for k in AB_KEYS:
+            if k not in fl:
+                continue
+            mats = [m for m in load(fl[k]) if isinstance(m, LoadedMatrix)]
+            if not mats:
+                return _skip(spec, f"no matrix found in '{fl[k]}'")
+            M = mats[0].matrix
+            if orig_index is not None and M.shape[0] != n:
+                if M.shape[0] <= int(np.max(orig_index)):
+                    return _skip(spec, f"{k} is {M.shape[0]}x{M.shape[0]} but the input has more rows")
+                M = M[np.ix_(orig_index, orig_index)]
+            if M.shape != (n, n):
+                return _skip(spec, f"{k} shape {M.shape} does not match N={n}")
+            blocks[k] = M * float(spec.get("scale", 1.0)) ** 2
+        if not blocks:
+            return _skip(spec, "no files given (keys v0, va, vb, v0a, v0b, vab)")
+        return SystematicResult(spec.get("name", "alpha_beta_blocks"), t, combine_ab(blocks, std.alpha, std.beta), [],
+                                note=f"blocks {', '.join(blocks)}", doc=spec.get("doc", ""), ab_blocks=blocks)
 
     if t == "matrix":
         from .readers import LoadedMatrix, load

@@ -6,6 +6,9 @@ SALT2/SALT3 fit parameters, or a finished Hubble diagram — in essentially any 
 format used in the field. Every matrix is mathematically validated, and every run is
 fully reproducible (exact config, input checksums and software versions are saved
 with the output).
+With the matrix it then fits the **Hubble constant H₀**, the matter density **Ωm**, the
+dark-energy parameter **w** and the standardisation coefficients **α, β** (Level A raw light
+curves → SALT fits → matrix → parameters, all in one run).
 
 It ships three interfaces over one engine:
 
@@ -116,6 +119,11 @@ Fits run in parallel on all cores but one (`n_jobs`), and m_B is reported on the
 - **Matrix value viewer**: inspect the actual numbers through a movable window of up to 10×10
   (covariance or correlation, any component, diagonal or off-diagonal blocks, jump to a SN by name),
   as an annotated heatmap in the web app or with `sncov view` on the command line.
+- **Parameter fit: H₀, Ωm, w, α, β, M** with the covariance matrix. α and β are fitted together with the
+  cosmology (JLA method): the matrix is kept as six (m_B, x1, c) blocks and rebuilt for every trial α, β.
+  H₀ is measured from calibrator supernovae (Cepheid distances, `IS_CALIBRATOR` + `CEPH_DIST`) or a prior on M.
+  On Pantheon+SH0ES it gives H₀ = 73.5 ± 1.0, Ωm = 0.332 ± 0.018 (published 73.6 ± 1.1, 0.334 ± 0.018); on JLA
+  α = 0.141, β = 3.10, Ωm = 0.294 (published 0.141, 3.101, 0.295).
 - **Consistency check**: a flat ΛCDM or wCDM fit with the full matrix. This tests the matrix, not the
   cosmology: χ²/dof ≈ 1 means the error sizes are right; the app warns when it is far from 1 or Ωm is implausible.
 - **Per-sample intrinsic scatter fitting** (`sigma_int: fit`): each sample's σ_int is set so its Hubble
@@ -133,6 +141,7 @@ optional. The most important ones:
 ```yaml
 standardization: {alpha: 0.148, beta: 3.112, M: -19.253, sigma_int: 0.10, gamma: 0.0}
 uncertainties:   {sigma_vpec_kms: 250, lensing_coeff: 0.055}
+fit:             {model: LCDM, H0: auto, M_prior: null}   # or M_prior: [-19.253, 0.027]
 systematics:
   - {name: calibration, type: calibration, sigma: 0.01, per_survey: true}
   - {name: beta_unc, type: parameter, parameter: beta, sigma: 0.05}
@@ -140,7 +149,7 @@ systematics:
 
 ## Validation of the tool itself
 
-`pytest` runs 79 tests, including:
+`pytest` runs 86 tests, including:
 - column mapping for real catalogue layouts (Pantheon+, JLA, DES), every reader;
 - analytic checks (distance modulus vs. astropy, dμ/dz vs. numerical derivative, the
   Tripp-relation variance vs. the explicit formula, JLA-style 3N propagation, x0→mB Jacobian);
@@ -149,7 +158,9 @@ systematics:
 - a light-curve test that simulates SALT3 photometry and recovers mB, x1, c;
 - **real-data validation on Pantheon+**: with the published distances and matrix, the same 1590 SNe
   and Ωm = 0.332 ± 0.018 (published 0.334 ± 0.018); rebuilt from SALT parameters, the light-curve
-  error matches Pantheon+ to 0.04% in the median (see docs/METHOD.md §12).
+  error matches Pantheon+ to 0.04% in the median (see docs/METHOD.md §12);
+- the **parameter fit**: the (m_B, x1, c) blocks reproduce the matrix, simulated α, β, Ωm are recovered, and
+  Pantheon+SH0ES gives H₀ = 73.5 ± 1.0.
 
 ```powershell
 pip install -e ".[dev]"

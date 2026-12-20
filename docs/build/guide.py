@@ -563,6 +563,47 @@ def build(out: Path):
     b.box("say", ["\"The consistency check is a sanity test: with our matrix the scatter of the Hubble diagram "
                   "is what the errors predict (χ²/dof ≈ 1), and Ωm comes out where published analyses find it.\""])
 
+    b.chapter("Measuring H0, Ωm, w, α and β with the matrix")
+    b.p("The matrix is built for one purpose: to measure the universe **more accurately**. The main target is "
+        "the **Hubble constant H0** (how fast the universe expands today); the matter density **Ωm** and the "
+        "dark-energy parameter **w** come with it. The tool fits all of them with the matrix.")
+    b.h2("Why the matrix is also kept one step earlier")
+    b.p("The matrix is the covariance of the errors in μ. But every μ is computed with α and β:")
+    b.eq("μ = m_B − M + α·x1 − β·c", "α and β are not known exactly: they are measured from the same data")
+    b.p("If α and β are fixed first, their uncertainty is lost, and they are correlated with Ωm. So the tool "
+        "also keeps the matrix in terms of the measured numbers (m_B, x1, c) as six pieces, and can rebuild the "
+        "μ matrix for **any** α and β:")
+    b.eq("C(α, β) = V_0 + α²·V_a + β²·V_b + 2α·V_{0a} − 2β·V_{0b} − 2αβ·V_{ab}",
+         "V_0, V_a, V_b: errors of m_B, x1, c;  V_{0a}, V_{0b}, V_{ab}: their correlations")
+    b.box("analogy", ["Think of a recipe instead of a cake. The μ matrix is the cake baked with one choice of α "
+                      "and β. The six pieces are the recipe: with them the fit can bake the matrix again for "
+                      "every α and β it tries, and keep the one that fits best."])
+    b.box("example", ["One supernova with σ(m_B) = 0.03, σ(x1) = 0.20, σ(c) = 0.025 and no correlations:",
+                      "α = 0.14, β = 3.1: σμ² = 0.03² + 0.14²·0.20² + 3.1²·0.025² = 0.00090 + 0.00078 + 0.00601 "
+                      "= 0.00769 → σμ = 0.088 mag.",
+                      "α = 0.15, β = 3.0: σμ² = 0.00090 + 0.00090 + 0.00563 = 0.00743 → σμ = 0.086 mag.",
+                      "Same data, different α, β → a different matrix. That is why the fit rebuilds it each time."])
+    b.h2("Why H0 needs calibrators")
+    b.p("Supernovae give **relative** distances: a brighter M and a smaller H0 look exactly the same. Only "
+        "M + 5·log₁₀ H0 is measured. To separate them, some supernovae must be in galaxies whose distance is "
+        "known in another way (Cepheid stars): the **calibrators**. They fix M; then the far supernovae give H0.")
+    b.table([["How H0 is measured", "What the data need", "Result"],
+             ["calibrators", "columns IS_CALIBRATOR and CEPH_DIST", "H0 measured (Pantheon+SH0ES: 73.5 ± 1.0)"],
+             ["prior on M", "a value such as M = −19.253 ± 0.027", "H0 measured, σ ≈ 1 km/s/Mpc"],
+             ["neither", "—", "H0 held at 70; M given for H0 = 70"]], [2.6, 3.6, 3.6])
+    b.h2("The fit")
+    b.p("χ² = rᵀ C⁻¹ r is minimised over all parameters together. M and H0 are solved exactly at every step; "
+        "Ωm, w, α and β are searched (Nelder–Mead), with the matrix rebuilt and factorised for every trial α, "
+        "β. The ± errors come from the curvature of χ², so they include how the parameters pull on each other.")
+    b.table([["Data", "sncov", "Published"],
+             ["Pantheon+SH0ES (77 calibrators)", "H0 = 73.53 ± 1.0, Ωm = 0.332 ± 0.018", "73.6 ± 1.1, 0.334 ± 0.018"],
+             ["JLA (740 SNe)", "α 0.141, β 3.10, Ωm 0.294 ± 0.034", "α 0.141, β 3.101, Ωm 0.295 ± 0.034"],
+             ["160 raw light curves (simulated, H0 = 70)", "H0 = 70.3 ± 1.2 (with M prior)", "truth 70"]],
+            [3.4, 3.6, 3.0], size=9)
+    b.box("say", ["'From the survey's raw light curves the tool fits m_B, x1 and c, builds their covariance, and "
+                  "then fits H0, Ωm, α and β together with it. On Pantheon+SH0ES it gives H0 = 73.5 ± 1.0, the "
+                  "published value.'"])
+
     b.chapter("The error budget and what gets exported")
     b.p("The **error budget** shows, for every component, its typical (root-mean-square) contribution to σμ:")
     b.fig(P["budget"], 13.5, "Error budget of the demo Level B data. Statistical pieces dominate; each "
@@ -574,6 +615,8 @@ def build(out: Path):
              ["hubble_table.csv", "every supernova: z, μ, σμ (stat, sys, total)"],
              ["error_budget.csv", "the budget above"],
              ["validation.json", "the five checks and the numbers"],
+             ["parameter_fit.json / .csv", "H0, Ωm, w, α, β, M with errors and correlations"],
+             ["covariance_mB_x1_c.npz", "the six blocks: the matrix for any α, β"],
              ["config_used.yaml", "every setting used: reproduce the run exactly"],
              ["provenance.json", "input files with checksums, software versions, timings"],
              ["report.html, figures/", "a readable report and the figures"]], [3.5, 6])
@@ -595,6 +638,7 @@ def build(out: Path):
              ["Statistical error model", "velocity, lensing, redshift errors, duplicates"],
              ["Quality cuts", "the limits of chapter 5"],
              ["Systematics", "which systematics, and their sizes"],
+             ["Parameter fit", "fit α, β; how H0 is measured; a prior on M"],
              ["Light-curve fitting", "SALT model, band names, Milky Way dust (Level A only)"]], [3, 6])
     shot("s11", 7.5, "Light-curve fitting settings (Level A).")
 
@@ -649,13 +693,18 @@ def build(out: Path):
            "average away. Only a matrix records that supernovae move together."),
           ("What does 'validation passed' mean?", "The matrix is finite, symmetric, has positive errors, every "
            "combination has a positive error² and the Cholesky split works."),
-          ("Is the Ωm the tool prints a result?", "No. It is a sanity check that the matrix behaves like the "
-           "published ones; a real cosmology analysis uses the matrix in its own fit."),
+          ("Is the Ωm the tool prints a result?", "The consistency check's Ωm is only a sanity test. The "
+           "parameter fit is the measurement: H0, Ωm, w, α and β fitted together with the matrix."),
+          ("Why keep α and β free?", "They are measured from the same data and correlated with Ωm; fixing them "
+           "hides part of the error. The six (m_B, x1, c) blocks let the fit rebuild the matrix for any α, β."),
+          ("Can the tool measure H0 alone?", "Only with calibrators (supernovae with Cepheid distances) or a "
+           "prior on M; supernovae alone measure M + 5·log₁₀ H0."),
           ("What if the data are in an unusual format?", "The reader recognises CSV, text, FITS, HDF5, Excel, "
            "SNANA and more, and the column mapping can be corrected in the app."),
           ("Can the result be reproduced?", "Yes: config_used.yaml plus the input files reproduce it exactly; "
            "provenance.json records checksums and versions."),
-          ("How long does it take?", "Seconds for a few hundred supernovae, about 20 s for Union3 (2087); "
+          ("How long does it take?", "Seconds for a few hundred supernovae, about 20 s for the Union3 matrix (2087) "
+           "and about 1.5 min with its parameter fit; "
            "fitting raw light curves takes longer (about 1.5 min for 186).")]
     for q, a in qa:
         b.h3(q)

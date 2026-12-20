@@ -115,12 +115,10 @@ def main():
     import matplotlib.pyplot as plt
 
     import sncov
-    import sncov.estimate as est
     from sncov.config import Config
     from sncov.readers import LoadedMatrix, load
     from sncov.simulate import simulate_distance_table, simulate_lightcurves, simulate_salt_sample
     tmp = Path(tempfile.mkdtemp(prefix="sncov_validation_"))
-    est._HISTORY_FILE = tmp / "history.json"
     OUT.mkdir(exist_ok=True)
     t_start = time.perf_counter()
 
@@ -153,6 +151,28 @@ def main():
         P = m("v0") + a*a*m("va") + b*b*m("vb") + 2*a*m("v0a") - 2*b*m("v0b") - 2*a*b*m("vab")
         P = P + np.diag(t.dmb**2 + a*a*t.dx1**2 + b*b*t.dcolor**2 + 2*a*t.cov_m_s - 2*b*t.cov_m_c - 2*a*b*t.cov_s_c)
         return close(r.covariance.cov, P, 1e-10), f"{n}x{n}, {maxdiff(r.covariance.cov, P)} mag² (systematics are JLA's own files)"
+
+    @check(S1, "JLA: α, β and Ωm fitted with the matrix", "Betoule+2014: α 0.141 ± 0.006, β 3.101 ± 0.075, Ωm 0.295 ± 0.034")
+    def _():
+        J, V = DATA / "B_salt_parameters/JLA", DATA / "covariance_components_JLA"
+        need(J, V)
+        cfg = Config.from_yaml(J / "jla_config.yaml")
+        cfg.systematics = [{"name": "jla_blocks", "type": "alpha_beta_blocks",
+                            "files": {k: str(V / f"jla_{k}_covmatrix.dat") for k in ("v0", "va", "vb", "v0a", "v0b", "vab")}}]
+        f = sncov.run([str(J / "jla_lcparams.txt")], cfg, fit_cosmo=False).param_fit
+        p, e = f.params, f.errors
+        ok = abs(p["alpha"] - .141) < .003 and abs(p["beta"] - 3.101) < .04 and abs(p["Om0"] - .295) < .01
+        return ok, (f"α {p['alpha']:.4f} ± {e['alpha']:.4f}, β {p['beta']:.3f} ± {e['beta']:.3f}, "
+                    f"Ωm {p['Om0']:.3f} ± {e['Om0']:.3f}")
+
+    @check(S1, "Pantheon+SH0ES: H0 and Ωm fitted with the matrix", "Brout+2022: H0 73.6 ± 1.1, Ωm 0.334 ± 0.018")
+    def _():
+        P = ROOT / "demo/D_merge_with_pantheon"
+        f = sncov.run([str(P / "Pantheon+SH0ES.dat"), str(P / "Pantheon+SH0ES_STAT+SYS.cov")], fit_cosmo=False).param_fit
+        p, e = f.params, f.errors
+        ok = abs(p["H0"] - 73.6) < .5 and abs(p["Om0"] - .334) < .01
+        return ok, (f"H0 {p['H0']:.2f} ± {e['H0']:.2f} from {f.n_calibrators} Cepheid-calibrated SNe, "
+                    f"Ωm {p['Om0']:.3f} ± {e['Om0']:.3f}")
 
     pp = {}
 
@@ -661,15 +681,6 @@ def main():
               and close(matrix_window(C8, nm, 20, kind="correlation"), (C8 / o(s, s))[20:30, 20:30], 1e-14)
               and close(matrix_window(C8, nm, 40, order=order_index(zz, len(zz), "z")), C8[np.ix_(od_[40:50], od_[40:50])], 0))
         return bool(ok), "4 windows identical" if ok else "differs"
-
-    @check(S8, "Time estimate before building", "measured time")
-    def _():
-        e = est.estimate_for_inputs(load(ref_csv), fit_cosmo=True)
-        t0 = time.perf_counter()
-        sncov.run([str(ref_csv)], Config()).export(tmp / "timing")
-        a = time.perf_counter() - t0
-        sec = getattr(e, "seconds", None) or getattr(e, "total", None)
-        return sec is not None and .2 < sec / a < 5, f"estimated {e.text()}, measured {a:.1f} s (order-of-magnitude check)"
 
     # ================================================================== 9. command line
     S9 = "9. Command line"

@@ -69,6 +69,12 @@ def cmd_inspect(args) -> int:
 def cmd_build(args) -> int:
     from .pipeline import PipelineError, run
     cfg = _cfg(args)
+    if getattr(args, "no_fit", False):
+        cfg.fit.enabled = False
+    if getattr(args, "m_prior", None):
+        cfg.fit.M_prior = list(args.m_prior)
+    if args.wcdm:
+        cfg.fit.model = "wCDM"
 
     def prog(msg, frac):
         print(f"[{'%3d' % int(100 * frac) if frac is not None else '...'}%] {msg}", flush=True)
@@ -90,6 +96,12 @@ def cmd_build(args) -> int:
     print(res.covariance.error_budget().to_string(index=False, float_format=lambda x: f"{x:.4f}"))
     if res.scatter_fit is not None:
         print("\n" + res.scatter_fit.summary())
+    if res.param_fit is not None:
+        pf = res.param_fit
+        print(f"\nParameter fit ({pf.model}, {pf.n_sn} SNe, chi2/dof = {pf.chi2_red:.3f}, H0 from: {pf.h0_method})")
+        print(pf.table().to_string(index=False, float_format=lambda x: f"{x:.5g}"))
+        for n in pf.notes:
+            print(f"  {n}")
     print(f"\nwrote {len(files)} products to {Path(args.output).resolve()}")
     for k, p in files.items():
         print(f"  {k:>14}: {Path(p).name}")
@@ -225,6 +237,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-cuts", action="store_true"); s.add_argument("--no-cosmo", action="store_true")
     s.add_argument("--wcdm", action="store_true", help="sanity fit with flat wCDM instead of LCDM")
     s.add_argument("--no-report", action="store_true"); s.add_argument("--no-figures", action="store_true")
+    s.add_argument("--no-fit", action="store_true", help="skip the parameter fit (H0, Omega_m, alpha, beta, M)")
+    s.add_argument("--M-prior", nargs=2, type=float, metavar=("MEAN", "SIGMA"), dest="m_prior",
+                   help="prior on M to measure H0 without calibrators, e.g. -19.253 0.027 (SH0ES)")
     s.set_defaults(func=cmd_build)
 
     s = sub.add_parser("validate", help="validate a covariance matrix")

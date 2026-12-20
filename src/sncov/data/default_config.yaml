@@ -62,9 +62,23 @@ lightcurve:                   # only used for raw photometry (level A)
   min_points: 5
   min_bands: 2
 
+# Parameter fit with the covariance matrix: alpha, beta (levels A and B), M, H0, Omega_m (+ w for wCDM).
+# The matrix is rebuilt from its (mB, x1, c) blocks for every trial alpha, beta.
+fit:
+  enabled: true
+  model: LCDM                 # LCDM | wCDM
+  fit_alpha_beta: auto        # auto = yes when m_B, x1, c are available (levels A, B); false = keep the values above
+  # SNe fix only M + 5 log10(H0).  H0 needs calibrator SNe with independent distances
+  # (columns IS_CALIBRATOR and CEPH_DIST, as in Pantheon+SH0ES) or a prior on M.
+  H0: auto                    # auto | calibrators | M_prior | none
+  M_prior: null               # e.g. [-19.253, 0.027]  (SH0ES, Riess et al. 2022; SNANA magnitude scale)
+  z_min: 0.01                 # Hubble-flow SNe below this redshift are not used; calibrators always are
+  min_sn: 20                  # with fewer SNe, Omega_m, w, alpha and beta are held fixed
+
 # Systematic budget.  Each entry contributes  C_k = scale^2 * dmu_k dmu_k^T.
 # Entries whose required columns are missing are skipped and reported.
 # Types: calibration | redshift | mwebv | biascor | parameter | column | matrix
+#        | eta_derivatives | alpha_beta_blocks (JLA files v0, va, vb, v0a, v0b, vab)
 systematics:
   - name: calibration
     type: calibration

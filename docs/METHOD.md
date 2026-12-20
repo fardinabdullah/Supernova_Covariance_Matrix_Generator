@@ -267,6 +267,45 @@ cosmological result.
   **d** = μ − μ_model. χ²/dof (dof = N − 1) still tests the error sizes.
 - **Degrees of freedom.** dof = N − 2 for ΛCDM (Ω_m, ΔM) and N − 3 for wCDM.
 
+## 9a. Parameter fit: H₀, Ω_m, w, α, β  (`etacov.py`, `paramfit.py`)
+
+**The matrix before α and β.** For level A and B data every light-curve and systematic term is first
+kept in the space of the measured parameters η = (m_B, x1, c). With a = (1, α, −β) a term with
+η-covariance blocks contributes aᵀ Σ a to the distance covariance, so the whole matrix splits into six
+N × N blocks (JLA, Betoule+2014, eq. 11):
+
+  C_μ(α, β) = V₀ + α² V_a + β² V_b + 2α V₀a − 2β V₀b − 2αβ V_ab
+
+- light-curve errors: (V₀)_ii += σ²_mB, (V_a)_ii += σ²_x1, (V_b)_ii += σ²_c, (V₀a)_ii += C_mB,x1,
+  (V₀b)_ii += C_mB,c, (V_ab)_ii += C_x1,c (or the blocks of a supplied 3N × 3N matrix);
+- a systematic that shifts η by d = (d_m, d_x, d_c): V₀ += d_m d_mᵀ, V_a += d_x d_xᵀ, V_b += d_c d_cᵀ,
+  V₀a += (d_m d_xᵀ + d_x d_mᵀ)/2, and so on (calibration shifts m_B and c, MW dust m_B and c,
+  `eta_derivatives` all three);
+- everything that acts on μ directly (σ_int, lensing, v_pec, z errors, bias correction, duplicates,
+  redshift / host / column / matrix systematics) goes into V₀;
+- `parameter` systematics on α or β are dropped, since α and β become fit parameters;
+- JLA's published blocks can be loaded with the systematic type `alpha_beta_blocks`.
+
+At the configured α, β the blocks reproduce the matrix of §5–7 to 10⁻¹⁵ (checked on every run).
+
+**χ².** With u = (m, b), m = M − M_ref and b = 5 log₁₀(H₀/70):
+
+  r = μ_obs(α, β) − m − [μ_th(z; 70, Ω_m, w) − b·h],   h_i = 1 (Hubble flow), 0 (calibrator)
+
+where μ_th of a calibrator is its independent distance (e.g. Cepheid μ), so calibrators fix M and the
+Hubble-flow SNe then fix b, i.e. H₀. χ² = rᵀ C(α, β)⁻¹ r, plus ((M − M_p)/σ_M)² with an M prior.
+Since r is linear in u, u is solved exactly for every trial of (Ω_m, w, α, β):
+(XᵀC⁻¹X + PᵀWP) u = XᵀC⁻¹y + PᵀWp. The outer parameters are minimised with Nelder–Mead (restarted
+once), rebuilding and Cholesky-factorising C(α, β) for each trial. As in JLA, ln det C is not added.
+
+**Errors.** The numerical Hessian of χ²/2 in all parameters (outer + linear) is inverted; H₀ = 70·10^{b/5}
+and σ_H₀ = H₀ ln10/5 · σ_b. dof = N − n_par (+1 with an M prior).
+
+**Results.** Pantheon+SH0ES (77 calibrators, published matrix): H₀ = 73.53 ± 1.0, Ω_m = 0.332 ± 0.018
+(published 73.6 ± 1.1, 0.334 ± 0.018). JLA (published blocks): α = 0.1413 ± 0.0064,
+β = 3.103 ± 0.081, Ω_m = 0.294 ± 0.034 (published 0.141 ± 0.006, 3.101 ± 0.075, 0.295 ± 0.034).
+12 simulated surveys: mean α 0.149, β 3.08, Ω_m 0.294 (truth 0.148, 3.112, 0.3).
+
 ## 10. Reproducibility  (`pipeline.py`, `report.py`)
 
 Every run writes:

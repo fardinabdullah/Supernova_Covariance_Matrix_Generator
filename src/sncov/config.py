@@ -107,6 +107,22 @@ class LightCurveFit:
 
 
 @dataclass
+class ParameterFit:
+    """Fit of the cosmological and standardisation parameters with the covariance matrix:
+    alpha, beta (levels A and B), M, H0, Omega_m and, for wCDM, w."""
+    enabled: bool = True
+    model: str = "LCDM"                     # LCDM | wCDM
+    fit_alpha_beta: Union[str, bool] = "auto"   # auto: yes for levels A and B (needs m_B, x1, c)
+    # How H0 is measured.  Supernovae fix only M + 5 log10(H0), so H0 needs either SNe with an
+    # independent distance (calibrators, e.g. Cepheid hosts: columns IS_CALIBRATOR + CEPH_DIST)
+    # or a prior on M.  auto: calibrators if the data have them, else the M prior if given, else none.
+    H0: str = "auto"                        # auto | calibrators | M_prior | none
+    M_prior: Optional[List[float]] = None   # [mean, sigma], e.g. [-19.253, 0.027] (SH0ES, Riess+2022)
+    z_min: float = 0.01                     # Hubble-flow SNe below this are not used (calibrators always are)
+    min_sn: int = 20                        # fewer SNe: Omega_m, w, alpha and beta are held fixed
+
+
+@dataclass
 class Config:
     standardization: Standardization = field(default_factory=Standardization)
     uncertainties: Uncertainties = field(default_factory=Uncertainties)
@@ -114,6 +130,7 @@ class Config:
     duplicates: Duplicates = field(default_factory=Duplicates)
     cuts: Cuts = field(default_factory=Cuts)
     lightcurve: LightCurveFit = field(default_factory=LightCurveFit)
+    fit: ParameterFit = field(default_factory=ParameterFit)
     systematics: List[Dict[str, Any]] = field(default_factory=lambda: copy.deepcopy(DEFAULT_SYSTEMATICS))
     columns: Dict[str, str] = field(default_factory=dict)   # canonical -> source column overrides
     prefer_level: str = "auto"      # auto | B | C

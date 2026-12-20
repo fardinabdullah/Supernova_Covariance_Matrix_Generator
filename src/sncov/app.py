@@ -168,6 +168,26 @@ def sidebar_config() -> Config:
                                             key=f"sys_{tag}_{spec.get('name')}_{key}")
             new.append(spec)
         cfg.systematics = new
+    with st.sidebar.expander("Parameter fit (H0, Ωm, α, β)"):
+        f = cfg.fit
+        f.enabled = st.checkbox("fit the parameters with the matrix", value=f.enabled,
+                                help="Fits α and β (levels A and B), M, H0, Ωm and, for wCDM, w, using the "
+                                     "covariance matrix rebuilt for every trial α, β.")
+        f.fit_alpha_beta = "auto" if st.checkbox("fit α and β (levels A, B)", value=f.fit_alpha_beta != False) else False  # noqa: E712
+        methods = ["auto", "calibrators", "M_prior", "none"]
+        f.H0 = st.selectbox("how H0 is measured", methods, index=methods.index(f.H0) if f.H0 in methods else 0,
+                            help="Supernovae fix only M + 5 log10 H0. H0 needs calibrator SNe with independent "
+                                 "distances (columns IS_CALIBRATOR + CEPH_DIST) or a prior on M.")
+        use_p = st.checkbox("use a prior on M", value=bool(f.M_prior))
+        if use_p:
+            mp = f.M_prior or [-19.253, 0.027]
+            a = st.number_input("M prior: mean", value=float(mp[0]), step=0.01, format="%.3f")
+            b = st.number_input("M prior: σ", value=float(mp[1]), step=0.005, format="%.3f")
+            f.M_prior = [a, b]
+            st.caption("Default: SH0ES, M = −19.253 ± 0.027 (Riess+2022, SNANA magnitude scale).")
+        else:
+            f.M_prior = None
+        f.z_min = st.number_input("lowest redshift of Hubble-flow SNe", value=float(f.z_min), step=0.005, format="%.3f")
     with st.sidebar.expander("Light-curve fitting (raw photometry)"):
         lc = cfg.lightcurve
         models = list(dict.fromkeys(["salt3", "salt2", "salt3-nir", lc.model]))
@@ -439,6 +459,7 @@ def show_results(res):
     fig.update_xaxes(type="log", title="redshift z")
     fig.update_yaxes(title="distance modulus μ [mag]")
     _chart(fig, "Distance modulus against redshift, coloured by survey", 520)
+    show_parameter_fit(res)
     show_consistency(res)
     show_window(res)
 
@@ -484,6 +505,42 @@ def _matrix_options(cov):
     opts.update({f"stat: {k}": v for k, v in cov.stat_components.items()})
     opts.update({f"sys: {s.name}": s.matrix for s in cov.systematics if s.applied and s.matrix is not None})
     return opts
+
+
+def show_parameter_fit(res):
+    """The fitted parameters: H0, Omega_m (w), alpha, beta, M, each with its error."""
+    pf = getattr(res, "param_fit", None)
+    st.subheader("Parameter fit")
+    if pf is None:
+        st.caption("Not run (switch it on in the sidebar under *Parameter fit*).")
+        return
+    show = [(k, lab) for k, lab in (("H0", "H0 [km/s/Mpc]"), ("Om0", "Ωm"), ("w0", "w"), ("alpha", "α"),
+                                    ("beta", "β"), ("M", "M")) if k in pf.params]
+    cols = st.columns(len(show))
+    for c, (k, lab) in zip(cols, show):
+        v = pf.params[k]
+        fmt = "{:.2f}" if k == "H0" else "{:.3f}"
+        c.metric(lab, fmt.format(v), "held fixed" if k in pf.fixed else f"± {fmt.format(pf.errors.get(k, float('nan')))}",
+                 delta_color="off")
+    if pf.h0_method == "calibrators":
+        how = (f"H0 is measured from {pf.n_calibrators} calibrator supernovae with independent "
+               "(e.g. Cepheid) distances.")
+    elif pf.h0_method == "M prior":
+        mp = res.config.fit.M_prior
+        how = f"H0 is measured with the prior M = {mp[0]} ± {mp[1]}."
+    else:
+        how = ("H0 is not measured: supernovae alone fix only M + 5 log₁₀ H0. Add calibrator supernovae "
+               "(IS_CALIBRATOR, CEPH_DIST) or a prior on M in the sidebar; M is shown for H0 = 70.")
+    st.caption(f"{pf.model}, {pf.n_sn} supernovae, χ²/dof = {pf.chi2:.1f} / {pf.ndof} = {pf.chi2_red:.3f}. {how} "
+               + ("α and β are fitted together with the cosmology: the covariance matrix is rebuilt from the "
+                  "(m_B, x1, c) blocks for every trial α, β. " if "alpha" in pf.params and "alpha" not in pf.fixed else "")
+               + "Errors include the correlations between all parameters.")
+    for n in pf.notes:
+        st.caption("• " + n)
+    if pf.correlation is not None and len(pf.corr_names) > 1:
+        with st.expander("Correlations between the parameters"):
+            lab = [{"Om0": "Ωm", "w0": "w", "alpha": "α", "beta": "β"}.get(k, k) for k in pf.corr_names]
+            st.dataframe(pd.DataFrame(np.round(pf.correlation, 3), index=lab, columns=lab), width="stretch")
 
 
 def show_consistency(res):

@@ -5,7 +5,8 @@
 `sncov` turns Type Ia supernova data, in any common format and at any processing level, into a table of distance
 moduli and the **N × N covariance matrix** of those distances (statistical + systematic). Every matrix is
 mathematically validated, checked for realistic error sizes, and written together with everything needed to
-reproduce it.
+reproduce it. With the matrix, the tool then fits the **Hubble constant H₀**, the matter density **Ωm**, the
+dark-energy parameter **w** and the standardisation coefficients **α, β** (section 15).
 
 | Document | Purpose |
 |---|---|
@@ -32,7 +33,7 @@ reproduce it.
 12. [Consistency check](#12-consistency-check)
 13. [Configuration reference](#13-configuration-reference)
 14. [Output files](#14-output-files)
-15. [Using the matrix in a cosmology fit](#15-using-the-matrix-in-a-cosmology-fit)
+15. [Parameter fit: H₀, Ωm, w, α, β](#15-parameter-fit-h0-ωm-w-α-β)
 16. [Verification](#16-verification)
 17. [Performance](#17-performance)
 18. [Limitations](#18-limitations)
@@ -59,7 +60,8 @@ matrix in standard formats.
  A  raw light curves         ──►   read · recognise columns · detect level     distances μ (N)
  B  SALT parameters          ──►   [A only] fit SALT model to light curves ──► covariance C (N × N)
  C  distance moduli          ──►   quality cuts · distances (Tripp)            validation report
-    (+ optional matrices)          C = C_stat + C_sys · validate · check       error budget, report,
+    (+ optional matrices)          C = C_stat + C_sys · validate · check       H₀, Ωm, w, α, β, M
+                                   fit H₀, Ωm, w, α, β with C                  error budget, report,
                                                                                provenance
 ```
 
@@ -69,11 +71,13 @@ matrix in standard formats.
 |---|---|
 | Distances and their full covariance for SNe Ia | Classifying transients or rejecting non-Ia objects |
 | Statistical and systematic error propagation | Deriving a survey's calibration uncertainties from raw images |
-| Validation, repair and a goodness-of-fit check of the matrix | Publication-grade cosmological parameter inference |
+| Validation, repair and a goodness-of-fit check of the matrix | Full Bayesian inference (MCMC posteriors, combination with CMB or BAO) |
+| Fitting H₀, Ωm, w, α, β and M with the matrix | Measuring the Cepheid distances of calibrator hosts |
 | Merging a new sample with a published one | Simulating selection bias (a supplied bias correction is used) |
 
-The tool contains a small cosmology fit, but only as a **consistency check** of the matrix (section 12). Its
-Ωm is not a scientific result.
+Two fits use the matrix. The **consistency check** (section 12) only tests whether the error sizes are right.
+The **parameter fit** (section 15) is the measurement: it fits H₀, Ωm, w, α, β and M together, with the matrix
+rebuilt for every trial α and β. On published data it reproduces the published values (section 16.2).
 
 ### 1.3 Interfaces
 
@@ -213,6 +217,7 @@ and four **tabs**.
 | Statistical error model | σ_v peculiar velocity, lensing coefficient, propagate redshift errors, *distance tables: μ errors are already total*, *use the survey's own error model (COVSCALE, COVADD)*, correlate duplicate SNe | |
 | Quality cuts | apply SALT cuts, \|x1\| max, colour range, z min | all cuts are in the config (section 13) |
 | Systematics | one checkbox and size per systematic | a systematic whose data are missing is skipped and reported |
+| Parameter fit (H₀, Ωm, α, β) | on/off, fit α and β, how H₀ is measured (`auto`, `calibrators`, `M_prior`, `none`), prior on M, lowest Hubble-flow redshift | section 15 |
 | Light-curve fitting | SALT model, single-letter band system, band map, Milky Way dust | level A only |
 
 ### 5.2 Tab 1 · Data
@@ -250,6 +255,7 @@ and four **tabs**.
 | Fitted intrinsic scatter per sample | only with *Fit σ_int per sample*: each sample's σ_int and its count; samples at the upper bound usually contain outliers |
 | Covariance matrix | heatmap of the total, statistical, systematic or any single component, as covariance or correlation, sorted by redshift; very large matrices are thinned for display only |
 | Hubble diagram | μ against z, coloured by survey, with error bars and the best-fit line of the consistency check |
+| Parameter fit | H₀, Ωm (w), α, β and M with their errors (or "held fixed"), χ²/dof, how H₀ was measured, and the correlations between the parameters (section 15) |
 | Consistency check | χ²/dof with its accepted range, Ωm ± error (or "held fixed"), and the model (section 12) |
 | Matrix values | the actual numbers through a movable window of up to 10 × 10, in mag² (covariance) or ρ (correlation), in input or redshift order; *Jump to supernova*, *First row*, *Diagonal block*; *Values as a table* exports the window as CSV |
 | Error budget | the RMS contribution of every component (blue statistical, orange systematic) and a table of the systematics with *applied* / *skipped* and the reason |
@@ -291,6 +297,9 @@ Options of `sncov build`:
 | `--supplied-matrix auto\|total\|systematic\|ignore` | how to use a matrix loaded with the data |
 | `--formats cov,cov_parts,npz,fits,csv` | which matrix files to write |
 | `--no-cuts` | keep every supernova with valid values |
+| `--wcdm` | fit flat wCDM (w free) instead of flat ΛCDM |
+| `--M-prior MEAN SIGMA` | prior on M, to measure H₀ without calibrators, e.g. `--M-prior -19.253 0.027` |
+| `--no-fit` | skip the parameter fit |
 | `--no-cosmo`, `--no-report`, `--no-figures` | skip these stages |
 
 `sncov build` returns exit code 0 only when a valid matrix was produced, so scripts can rely on it.
@@ -307,6 +316,9 @@ table = result.covariance.table                  # supernovae, same order as C
 print(result.covariance.validation.summary())    # validation result
 print(result.covariance.error_budget())          # size of each component
 print(result.cosmology.summary())                # consistency check
+print(result.param_fit.summary())                # H0, Omega_m, (w), alpha, beta, M with errors
+print(result.param_fit.table())                  # the same as a table
+C_ab = result.eta_cov.cov(0.14, 3.1)             # the matrix for any other alpha, beta (levels A, B)
 result.export("results")                         # every output file
 ```
 
@@ -520,6 +532,10 @@ Example (Union3): χ²/dof = 2159.3 / 2085 = 1.036, accepted range 1 ± 0.20; Ω
 | `columns` | {} | column mapping, e.g. `{z: my_redshift}` |
 | `systematics` | the five of section 10.3 | list of systematics |
 | `fiducial.H0`, `Om0` | 70, 0.3 | cosmology for dμ/dz and the fixed-Ωm check |
+| `fit.enabled`, `fit.model` | true, LCDM | parameter fit; `wCDM` frees w |
+| `fit.fit_alpha_beta` | auto | fit α and β when m_B, x1, c are available (levels A, B) |
+| `fit.H0`, `fit.M_prior` | auto, none | how H₀ is measured: calibrators, a prior `[mean, σ]` on M, or not at all |
+| `fit.z_min`, `fit.min_sn` | 0.01, 20 | lowest Hubble-flow redshift; below `min_sn` SNe, Ωm, w, α, β are held fixed |
 
 Example:
 
@@ -550,14 +566,94 @@ survey they are set from its instrument calibration and analysis choices.
 | `merged_covariance.cov`, `merged_table.csv` | merged sample (after a merge) |
 | `validation.json` | every check of section 11, and repair details |
 | `report.html`, `figures/` | self-contained report with all figures |
+| `parameter_fit.json`, `parameter_fit.csv` | fitted H₀, Ωm, w, α, β, M with errors, χ², and the parameter correlations |
+| `covariance_mB_x1_c.npz` | the matrix **before** α and β are chosen: the six blocks v0, va, vb, v0a, v0b, vab and the table of m_B, x1, c (levels A, B; section 15.1) |
 | `config_used.yaml` | every setting of the run; rerunning with it reproduces the matrix exactly |
 | `provenance.json` | SHA-256 of every input, software versions, time, host and run log |
 
 `--formats` adds `covariance_stat.cov` and `covariance_sys.cov` (`cov_parts`) and `covariance_total.csv` (`csv`).
 
-## 15. Using the matrix in a cosmology fit
+## 15. Parameter fit: H0, Ωm, w, α, β
 
-The exported files are sufficient on their own; no `sncov` code is needed:
+The aim of a supernova analysis is to measure the expansion of the Universe: mainly the **Hubble constant H₀**, and
+also the matter density **Ωm** and the dark-energy equation of state **w**. The parameter fit does this with the
+covariance matrix ([paramfit.py](../src/sncov/paramfit.py)).
+
+### 15.1 Why the matrix is also kept before α and β
+
+The matrix of section 10 is the covariance of the distance errors. But each distance depends on α and β:
+
+> μ = m_B − M + α·x1 − β·c + δ_host − δ_bias
+
+Fixing α and β first and then fitting the cosmology ignores their uncertainty and their correlation with Ωm. The
+standard approach (JLA, Betoule et al. 2014) fits α and β **together with** the cosmology. For that the tool also
+keeps the matrix one step earlier, in terms of the measured m_B, x1 and c. For any α, β the distance matrix is
+
+> C_μ(α, β) = V₀ + α²·V_a + β²·V_b + 2α·V₀a − 2β·V₀b − 2αβ·V_ab
+
+where V₀, V_a and V_b hold the errors of m_B, x1 and c and the V₀a, V₀b, V_ab blocks their correlations. The
+light-curve fit errors, and the systematics that shift m_B, x1 or c (calibration, Milky Way dust, supplied
+derivatives), go into these blocks. Terms that act on μ directly (intrinsic scatter, lensing, velocities,
+redshift, bias correction) go into V₀. At the configured α and β the blocks give back the matrix of section 10
+exactly (to 10⁻¹⁵, reported in the log). A systematic that describes the uncertainty of α or β themselves is left
+out of the fit, because α and β are now fitted. The blocks are written to `covariance_mB_x1_c.npz`.
+
+Levels A and B have m_B, x1 and c, so α and β are fitted. At level C (finished distances) α and β are already
+applied, so only H₀, Ωm, w and M are fitted with the matrix as it is.
+
+### 15.2 Measuring H₀
+
+Supernovae measure **relative** distances: their brightness fixes only the combination M + 5 log₁₀ H₀, so H₀
+cannot be found from supernovae alone. One of two extra pieces of information is needed:
+
+| Method | What is needed | Example |
+|---|---|---|
+| **Calibrators** (preferred) | some supernovae in galaxies with an independent distance (Cepheids or TRGB): columns `IS_CALIBRATOR` = 1 and `CEPH_DIST` = μ of the host | Pantheon+SH0ES: 77 calibrators, H₀ = 73.5 ± 1.0 |
+| **Prior on M** | a value of M with its error from another analysis | SH0ES: M = −19.253 ± 0.027 gives σ(H₀) ≈ 1 km/s/Mpc |
+| none | — | H₀ is reported as "held fixed" at 70; M is then the value for H₀ = 70 |
+
+With `fit.H0: auto` the tool uses the calibrators if the data have them, otherwise the M prior if one is set,
+otherwise neither. A survey that observes its own calibrator galaxies supplies the two columns in its table.
+The calibrators are kept at any redshift. Hubble-flow supernovae below `fit.z_min` (0.01) are left out because
+their peculiar velocities are too large compared with their redshift.
+
+Magnitudes must be on the same scale as M. The tool reports SALT fits of raw light curves on the SNANA scale used
+by Pantheon+ and SH0ES, so M = −19.253 applies.
+
+### 15.3 Method
+
+> χ² = rᵀ C⁻¹ r (+ ((M − M_prior)/σ_M)²),   r = μ_obs(α, β, M) − μ_model
+
+- **Model:** for Hubble-flow supernovae μ_model = 5 log₁₀(d_L(z; H₀, Ωm, w) / 10 pc), flat ΛCDM or flat wCDM.
+  For calibrators μ_model is their independent distance. This is what ties M, and so H₀, down.
+- **Linear parameters:** M and 5 log₁₀(H₀/70) enter linearly and are solved exactly for every trial of the
+  others (generalised least squares).
+- **Nonlinear parameters:** Ωm, w, α and β are found with the Nelder–Mead method. For every trial α, β the
+  matrix C_μ(α, β) is rebuilt from the blocks and factorised (Cholesky).
+- **Errors:** from the curvature (numerical Hessian) of χ² at the minimum, so they include the correlations
+  between all parameters (shown in the app and in `parameter_fit.json`). The error of H₀ follows from that of
+  5 log₁₀(H₀/70).
+- **Small samples:** with fewer than `fit.min_sn` (20) supernovae, Ωm, w, α and β are held fixed; with a maximum
+  redshift below 0.3, Ωm and w are held fixed, because nearby supernovae cannot measure them.
+- **Convention:** as in JLA, the term ln det C(α, β) is not added to χ².
+
+### 15.4 Results on published data
+
+| Data | Fitted by sncov | Published |
+|---|---|---|
+| Pantheon+SH0ES, 1657 SNe incl. 77 Cepheid calibrators, published matrix | H₀ = 73.53 ± 1.0, Ωm = 0.332 ± 0.018, M = −19.24 ± 0.03 | H₀ = 73.6 ± 1.1, Ωm = 0.334 ± 0.018 (Brout+2022) |
+| the same, flat wCDM | H₀ = 73.4 ± 1.0, Ωm = 0.30 ± 0.07, w = −0.91 ± 0.15 | w = −0.90 ± 0.14 (Brout+2022, SN only) |
+| JLA, 740 SNe, published blocks | α = 0.141 ± 0.006, β = 3.10 ± 0.08, Ωm = 0.294 ± 0.034 | α = 0.141 ± 0.006, β = 3.101 ± 0.075, Ωm = 0.295 ± 0.034 (Betoule+2014) |
+| demo B (simulated, truth α 0.148, β 3.112, Ωm 0.3) | α = 0.134 ± 0.008, β = 3.07 ± 0.10, Ωm = 0.327 ± 0.025 | within 2σ of the truth |
+| 160 simulated raw light curves (level A, truth H₀ 70) with the SH0ES M prior | H₀ = 70.3 ± 1.2, α = 0.134 ± 0.009, β = 3.05 ± 0.11 | within 2σ of the truth |
+
+In 12 simulated surveys the mean fitted values were α = 0.149, β = 3.08 and Ωm = 0.294 (truth 0.148, 3.112, 0.3),
+so the fit is unbiased.
+
+### 15.5 Using the exported files in your own fit
+
+The exported files are sufficient on their own; no `sncov` code is needed. A minimal Ωm fit with the distance
+matrix:
 
 ```python
 import numpy as np
@@ -584,11 +680,15 @@ curvature = (chi2(best.x + h) - 2 * chi2(best.x) + chi2(best.x - h)) / h**2
 print(f"Om = {best.x:.3f} +- {np.sqrt(2 / curvature):.3f}")
 ```
 
+With `covariance_mB_x1_c.npz` the same can be done with α and β free: load the blocks `v0 … vab` and the columns
+`mb`, `x1`, `c`, `mu_offset`, and for each trial compute μ = mb − M + α·x1 − β·c + mu_offset and C from the formula
+of section 15.1.
+
 ## 16. Verification
 
 ### 16.1 Automated tests
 
-`pytest` runs **79 tests**: every formula against an independent calculation, every reader, validation and repair,
+`pytest` runs **86 tests**: every formula against an independent calculation, every reader, validation and repair,
 reproducibility from `config_used.yaml`, the command line and the web application. All pass in this release.
 
 ### 16.2 Published data
@@ -600,6 +700,8 @@ reproducibility from `config_used.yaml`, the command line and the web applicatio
 | Pantheon+ with its published matrix | C | same 1590 supernovae selected; χ²/dof 0.883, Ωm 0.332 ± 0.018 | 0.334 ± 0.018 |
 | Pantheon+ from SALT parameters | B | 1590 kept, 111 removed (exactly the z < 0.01 rows); with the survey's error model, median σ ratio 0.985 and off-diagonal correlation 0.995 against the published matrix | — |
 | CfA3 raw light curves (186) | A | 129 pass the cuts; valid; χ²/dof 0.974 with Ωm held at 0.3 | — |
+| Pantheon+SH0ES parameter fit | C | H₀ = 73.53 ± 1.0, Ωm = 0.332 ± 0.018 (section 15.4) | H₀ = 73.6 ± 1.1, Ωm = 0.334 ± 0.018 |
+| JLA parameter fit | B | α = 0.141, β = 3.10, Ωm = 0.294 ± 0.034 | α = 0.141, β = 3.101, Ωm = 0.295 ± 0.034 |
 
 What these comparisons establish: where a survey's systematics are supplied (Union3, JLA, Pantheon+), the tool
 propagates them exactly. With the tool's **generic default systematics** instead, Pantheon+ error sizes are close
@@ -615,7 +717,7 @@ In 100 simulated surveys with true Ωm = 0.300 the mean recovered value was 0.30
 
 | Command | Checks | Needs |
 |---|---|---|
-| `pytest` | 79 automated tests | internet for the first light-curve test |
+| `pytest` | 86 automated tests | internet for the first light-curve test |
 | `python tools/verify_matrix.py` | Union3 matrix against an independent calculation | nothing else |
 | `python tools/compare_with_pantheon.py` | Pantheon+ comparison | Pantheon+ files (`tools/prepare_public_datasets.py`) |
 | `python tools/validate_all.py` | end-to-end checks of every feature | the public datasets |
@@ -630,17 +732,22 @@ Measured on the development computer (Windows 11, laptop CPU):
 |---|---|
 | 400 supernovae, level B or C | under 1 s for the matrix; 4–7 s including figures and report |
 | Pantheon+, 1590 supernovae | 5 s |
-| Union3, 2087 supernovae, σ_int fitted for 25 samples | 22 s |
+| Union3, 2087 supernovae, σ_int fitted for 25 samples | 22 s for the matrix; about 100 s with the parameter fit (α, β free) |
+| parameter fit, 400 supernovae with α, β free | about 4 s |
+| parameter fit, Pantheon+SH0ES (1657, level C) | about 2 s |
 | 186 raw light curves (CfA3) | about 1.5 min, dominated by light-curve fitting |
 
 Memory and time grow with N²–N³ for the matrix algebra; light-curve fitting grows linearly with the number of
-light curves.
+light curves. With α and β free, the parameter fit rebuilds and factorises the N × N matrix a few hundred times;
+`fit.enabled: false` (or `--no-fit`) skips it when only the matrix is wanted.
 
 ## 18. Limitations
 
 - Type Ia supernovae only; no classification.
 - Systematic uncertainties must be supplied for publication work; the defaults are generic starting values.
-- α, β and M are settings, not fitted parameters.
+- H₀ needs calibrator supernovae with independent distances, or a prior on M; supernovae alone measure only
+  M + 5 log₁₀ H₀. The distances of the calibrator hosts are inputs, not measured by the tool.
+- The parameter errors come from the curvature of χ² (Gaussian approximation), not from a full MCMC posterior.
 - Selection bias is not simulated; a supplied bias correction is used.
 - Outliers are not removed beyond the quality cuts.
 - "Any format" means the formats of section 8.2; unknown column names and filters must be mapped.
@@ -670,6 +777,7 @@ src/sncov/
   systematics.py   systematic part                   scatter.py     per-sample σ_int fit
   validation.py    checks and repair                 merge.py       merging with a published sample
   cosmo.py         distances and the consistency check
+  etacov.py        the matrix before α, β (six blocks)  paramfit.py  fit of H₀, Ωm, w, α, β, M
   pipeline.py      runs the stages in order          config.py      settings
   export.py        output files                      report.py, plots.py   HTML report
   viewer.py        10 × 10 matrix window             timing.py      stage timing
