@@ -140,7 +140,7 @@ systematics:
 
 ## Validation of the tool itself
 
-`pytest` runs 77 tests, including:
+`pytest` runs 79 tests, including:
 - column mapping for real catalogue layouts (Pantheon+, JLA, DES), every reader;
 - analytic checks (distance modulus vs. astropy, dμ/dz vs. numerical derivative, the
   Tripp-relation variance vs. the explicit formula, JLA-style 3N propagation, x0→mB Jacobian);
@@ -181,6 +181,12 @@ gives 0.356 +- 0.027 in sncov (published 0.356 +0.028/-0.026).
 - [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md) — the whole project in one place: installation, use, input and output, how the
   matrix is calculated, how it was checked, limits and common problems.
 - [docs/METHOD.md](docs/METHOD.md) — the mathematics, every formula and where it is in the code.
+- [docs/sncov_visual_guide.pdf](docs/sncov_visual_guide.pdf) — an illustrated, step-by-step explanation of every level and
+  every tab, with real numbers, for readers without a physics background.
+- [docs/sncov_documentation.pdf](docs/sncov_documentation.pdf) — DOCUMENTATION.md as a printable PDF.
+- [docs/sncov_beginners_guide.pdf](docs/sncov_beginners_guide.pdf) — a short beginner's guide to using the app.
+
+Rebuild the PDFs with `python docs/build/build_docs.py`.
 
 ## Project layout
 

@@ -17,10 +17,10 @@ import streamlit as st
 import yaml
 
 from sncov import __version__
-from sncov.config import DEFAULT_SYSTEMATICS, Config
+from sncov.config import Config
 from sncov.pipeline import PipelineError, run
-from sncov.readers import LoadedMatrix, LoadedTable, load
-from sncov.schema import ALIASES, DataLevel, missing_for
+from sncov.readers import LoadedMatrix, load
+from sncov.schema import DataLevel, missing_for
 from sncov.validation import correlation
 
 S1, S2, S3 = "#2a78d6", "#eb6834", "#1baf7a"
@@ -571,11 +571,8 @@ def show_window(res):
     else:
         m = float(np.max(np.abs(vals))) or 1.0
         zmin, zmax = -m, m
-        # print in a power-of-ten unit so every number is short and fits its cell
-        k = int(np.floor(np.log10(m)))
-        scale = 10.0 ** (-k)
-        sup = str(k).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
-        unit = f"10{sup} mag²" if k else "mag²"
+        # print the real values in mag² (3 significant figures), so the screen matches the downloaded files
+        scale, unit = 1.0, "mag²"
         fmt = "{:.3g}"
     text = [[fmt.format(v * scale) for v in row] for row in vals]
     fig = go.Figure(go.Heatmap(
@@ -589,10 +586,11 @@ def show_window(res):
         for i in range(vals.shape[0]) for j in range(vals.shape[1])])
     fig.update_yaxes(autorange="reversed", tickfont=dict(size=10))
     fig.update_xaxes(side="bottom", tickangle=-45, tickfont=dict(size=10))
-    title = f"{which} — {kind} in units of {unit}, rows {r[0]}–{r[1]} × columns {cc[0]}–{cc[1]}"
+    title = f"{which} — {kind} in {unit}, rows {r[0]}–{r[1]} × columns {cc[0]}–{cc[1]}"
     _chart(fig, title, 160 + 46 * size)
     if kind == "covariance":
-        st.caption(f"Values are printed in units of {unit}; hover a cell for the exact value. Colour is scaled "
+        st.caption(f"Values are the real covariances in {unit} (3 significant figures, the same numbers as in the "
+                   "downloaded files); hover a cell for the full value. Colour is scaled "
                    "to the largest |value| in the window (blue negative, red positive). The diagonal (variances σ²) "
                    "usually dominates; switch to correlation to see the off-diagonal structure.")
     with st.expander("Values as a table"):

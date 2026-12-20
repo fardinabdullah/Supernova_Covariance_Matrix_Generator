@@ -259,6 +259,14 @@ the H₀–M degeneracy. Errors come from the inverse of the numerical Hessian o
 This is a consistency test of the matrix: χ²/dof ≈ 1 and a sensible Ω_m. It is not a
 cosmological result.
 
+- **Accepted range.** χ²/dof passes when |χ²/dof − 1| ≤ max(0.2, 3√(2/dof)), i.e. within three
+  standard deviations of the reduced-χ² distribution, never tighter than 0.2. Ω_m is flagged
+  outside 0.2–0.45.
+- **Fixed Ω_m.** With fewer than 20 SNe or z_max < 0.3, Ω_m cannot be constrained. It is held at
+  the fiducial 0.3 and only ΔM is fitted, analytically: ΔM = 𝟏ᵀ**C**⁻¹**d** / 𝟏ᵀ**C**⁻¹𝟏 with
+  **d** = μ − μ_model. χ²/dof (dof = N − 1) still tests the error sizes.
+- **Degrees of freedom.** dof = N − 2 for ΛCDM (Ω_m, ΔM) and N − 3 for wCDM.
+
 ## 10. Reproducibility  (`pipeline.py`, `report.py`)
 
 Every run writes:

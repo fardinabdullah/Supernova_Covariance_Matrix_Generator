@@ -119,7 +119,7 @@ def fit_cosmology(z, mu, cov, zhel=None, model: str = "LCDM", H0: float = 70.0,
         Ci1 = cho_solve(cho, one)
         dM = float(d @ Ci1 / (one @ Ci1))
         r = d - dM
-        return CosmoFit(model=f"flat LCDM, Ωm fixed", params={"Om0": float(fix_Om0), "dM": dM},
+        return CosmoFit(model="flat LCDM, Ωm fixed", params={"Om0": float(fix_Om0), "dM": dM},
                         errors={"Om0": 0.0, "dM": float(1.0 / np.sqrt(one @ Ci1))},
                         chi2=float(r @ cho_solve(cho, r)), ndof=len(z) - 1, success=True,
                         residuals=r, fixed=["Om0"], reason=reason)

@@ -31,6 +31,7 @@ excel = ["openpyxl>=3.1", "xlrd>=2.0.1"]
 hdf5 = ["h5py>=3.8", "tables>=3.8"]
 parquet = ["pyarrow>=12"]
 dev = ["pytest>=7.4"]
+docs = ["reportlab>=4.0", "pypdfium2>=4"]          # rebuild the PDF documents (docs/build)
 all = ["sncosmo>=2.10", "iminuit>=2.20", "streamlit>=1.30", "plotly>=5.18", "openpyxl>=3.1", "xlrd>=2.0.1",
        "h5py>=3.8", "tables>=3.8", "pyarrow>=12", "pytest>=7.4"]
 

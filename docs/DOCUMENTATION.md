@@ -1,64 +1,113 @@
-# sncov: project documentation
+# sncov — Supernova Distance Covariance Toolkit
 
-**Supernova Distance Covariance Toolkit, version 1.0.0**
+**Reference documentation · version 1.0.0 · December 2026**
 
-This document explains what the project does, how to use it, how it works and how it was checked.
-The full mathematics is in [METHOD.md](METHOD.md).
+`sncov` turns Type Ia supernova data, in any common format and at any processing level, into a table of distance
+moduli and the **N × N covariance matrix** of those distances (statistical + systematic). Every matrix is
+mathematically validated, checked for realistic error sizes, and written together with everything needed to
+reproduce it.
 
-1. [What the project does](#1-what-the-project-does)
-2. [Background: what a covariance matrix is](#2-background-what-a-covariance-matrix-is)
+| Document | Purpose |
+|---|---|
+| **This document** | what the tool does, how to use it, how it works, how it was verified |
+| [METHOD.md](METHOD.md) | the complete mathematics, with derivations and references |
+| [sncov_visual_guide.pdf](sncov_visual_guide.pdf) | an illustrated, step-by-step explanation for readers without a physics background |
+| [sncov_documentation.pdf](sncov_documentation.pdf) | this document as a printable PDF |
+| [sncov_beginners_guide.pdf](sncov_beginners_guide.pdf) | installation and a screen-by-screen tour of the app |
+| [demo/DEMO_GUIDE.md](../demo/DEMO_GUIDE.md) | a click-by-click demonstration script |
+
+## Contents
+
+1. [Overview](#1-overview)
+2. [Concepts](#2-concepts)
 3. [Installation](#3-installation)
-4. [Using the web app](#4-using-the-web-app)
-5. [Using the command line](#5-using-the-command-line)
-6. [Using Python](#6-using-python)
-7. [Input data](#7-input-data)
-8. [How the matrix is calculated](#8-how-the-matrix-is-calculated)
-9. [Settings](#9-settings)
-10. [Output files](#10-output-files)
-11. [Using the matrix for cosmology](#11-using-the-matrix-for-cosmology)
-12. [How the tool was checked](#12-how-the-tool-was-checked)
-13. [Limits](#13-limits)
-14. [Common problems](#14-common-problems)
-15. [Code structure](#15-code-structure)
-16. [Glossary](#16-glossary)
+4. [Quick start](#4-quick-start)
+5. [The web application](#5-the-web-application)
+6. [Command line](#6-command-line)
+7. [Python API](#7-python-api)
+8. [Input data](#8-input-data)
+9. [Processing pipeline](#9-processing-pipeline)
+10. [The covariance model](#10-the-covariance-model)
+11. [Validation and repair](#11-validation-and-repair)
+12. [Consistency check](#12-consistency-check)
+13. [Configuration reference](#13-configuration-reference)
+14. [Output files](#14-output-files)
+15. [Using the matrix in a cosmology fit](#15-using-the-matrix-in-a-cosmology-fit)
+16. [Verification](#16-verification)
+17. [Performance](#17-performance)
+18. [Limitations](#18-limitations)
+19. [Troubleshooting](#19-troubleshooting)
+20. [Code structure and extension](#20-code-structure-and-extension)
+21. [Glossary](#21-glossary)
+22. [References](#22-references)
 
 ---
 
-## 1. What the project does
+## 1. Overview
 
-`sncov` reads Type Ia supernova data and builds the **covariance matrix of their distances**. Cosmologists need
-this matrix, together with the distances, to measure quantities such as the matter density Ωm.
+### 1.1 Purpose
+
+Cosmological analyses of Type Ia supernovae need two things: the **distance modulus μ** of every supernova and
+the **covariance matrix C** that describes how uncertain those distances are and how their errors are shared.
+Producing C is normally a survey-specific, hand-built step. `sncov` makes it a general, repeatable one: the same
+engine accepts raw photometry, fitted light-curve parameters or finished distances, and always produces a validated
+matrix in standard formats.
 
 ```
-supernova data                     sncov                            results
---------------     -----------------------------------------     ---------------------
-light curves       1. read the file, recognise the columns       covariance matrix (N x N)
-SALT parameters -> 2. fit the light curves, if the data is raw -> distances
-distances          3. apply quality cuts                         error budget
-                   4. calculate distances and errors             report with figures
-                   5. build and check the matrix
+ INPUT (any level, any format)          sncov                                   OUTPUT
+ ─────────────────────────────    ───────────────────────────────────────    ────────────────────────
+ A  raw light curves         ──►   read · recognise columns · detect level     distances μ (N)
+ B  SALT parameters          ──►   [A only] fit SALT model to light curves ──► covariance C (N × N)
+ C  distance moduli          ──►   quality cuts · distances (Tripp)            validation report
+    (+ optional matrices)          C = C_stat + C_sys · validate · check       error budget, report,
+                                                                               provenance
 ```
 
-- **Input:** raw light curves, SALT2/SALT3 parameters or finished distances, in the file formats listed in
-  [section 7](#7-input-data).
-- **Output:** for N supernovae, an N × N matrix in mag², plus the table of distances in the same order.
-- **Three ways to use it:** a web app, a command line and a Python library. All three run the same code.
+### 1.2 Scope
 
-The tool does **not** set out to measure cosmology. It includes a small cosmology fit, but only to check that the
-matrix is reasonable.
+| In scope | Out of scope |
+|---|---|
+| Distances and their full covariance for SNe Ia | Classifying transients or rejecting non-Ia objects |
+| Statistical and systematic error propagation | Deriving a survey's calibration uncertainties from raw images |
+| Validation, repair and a goodness-of-fit check of the matrix | Publication-grade cosmological parameter inference |
+| Merging a new sample with a published one | Simulating selection bias (a supplied bias correction is used) |
 
-## 2. Background: what a covariance matrix is
+The tool contains a small cosmology fit, but only as a **consistency check** of the matrix (section 12). Its
+Ωm is not a scientific result.
 
-A Type Ia supernova has a nearly known true brightness, so its apparent brightness gives its distance. The distance
-is written as a **distance modulus** μ, in magnitudes. Every measured μ has an error, and some errors are **shared**.
-For example, if a telescope's calibration is wrong by 0.01 mag, all its supernovae are wrong by the same amount.
+### 1.3 Interfaces
 
-The covariance matrix **C** holds both kinds of information:
+All three interfaces call the same engine (`sncov.pipeline.run`) and give identical results.
 
-- **Diagonal entry** C_ii: the squared error of supernova i. Its error is σ_i = √C_ii.
-- **Off-diagonal entry** C_ij: how much supernovae i and j share their errors. Zero means nothing is shared.
+| Interface | Typical user | Start with |
+|---|---|---|
+| Web application | researchers exploring or demonstrating data | `sncov app` or `Start_SN_Covariance_App.bat` |
+| Command line | pipelines, batch jobs, clusters | `sncov build data.fitres -o results` |
+| Python API | notebooks and custom analyses | `sncov.run(["data.fitres"])` |
 
-**Small example.** Two supernovae from the same telescope, both at redshift 0.3, with only four error sources:
+## 2. Concepts
+
+### 2.1 Distance modulus
+
+A Type Ia supernova reaches a nearly standard peak luminosity, so its apparent brightness indicates its distance.
+Astronomers express the distance d as the **distance modulus**
+
+> μ = 5 log₁₀(d / 10 pc)   (in magnitudes)
+
+A larger μ means a more distant object. An error of δμ magnitudes corresponds to a fractional distance error of
+about 0.46 · δμ (from ln 10 / 5): a typical δμ of 0.15 mag is a 7 % distance error.
+
+### 2.2 Covariance matrix
+
+For N supernovae, **C** is an N × N table in mag²:
+
+- **Diagonal entry C_ii** — the total error² (variance) of supernova i. Its error is σ_i = √C_ii.
+- **Off-diagonal entry C_ij** — the part of the error that supernovae i and j **share** (covariance). Zero means
+  their errors are independent.
+- **Correlation** ρ_ij = C_ij / (σ_i σ_j) expresses the same sharing on a scale from −1 to +1. A supernova's
+  correlation with itself is always 1.
+
+**Example.** Two supernovae from one telescope, both at z = 0.3:
 
 | Error source | Size (mag) | Squared (mag²) | Shared? |
 |---|---|---|---|
@@ -67,21 +116,39 @@ The covariance matrix **C** holds both kinds of information:
 | Gravitational lensing, 0.055 × 0.3 | 0.0165 | 0.000272 | no |
 | Telescope calibration | 0.01 | 0.000100 | **yes** |
 
-Each diagonal entry is the sum of all four, 0.024772 mag², so each error is √0.024772 = 0.157 mag. The off-diagonal
-entry is only the shared part:
-
 ```
-C = | 0.024772   0.000100 |
-    | 0.000100   0.024772 |
+C = | 0.024772   0.000100 |      σ = √0.024772 = 0.157 mag for each supernova
+    | 0.000100   0.024772 |      ρ = 0.000100 / 0.024772 = 0.004
 ```
 
-The shared part looks tiny, but it doesn't average out. With 1000 supernovae the random errors shrink to about
-0.157/√1000 = 0.005 mag, while the calibration error stays at 0.01 mag. Leaving out the off-diagonal entries would
-make the cosmology errors much too small.
+The shared term looks negligible but does not average away. With 1000 such supernovae the independent errors of
+the mean shrink to 0.157/√1000 = 0.005 mag, while the shared calibration error stays at 0.01 mag. Ignoring the
+off-diagonal entries would therefore make cosmological errors far too small.
+
+### 2.3 Statistical and systematic errors
+
+| | Statistical | Systematic |
+|---|---|---|
+| Cause | random, belongs to one supernova | one cause affecting many supernovae |
+| Examples | photometric noise, intrinsic scatter, lensing | calibration, dust map, redshift system |
+| Where it appears | mainly the diagonal | diagonal **and** off-diagonal |
+| Reduced by more supernovae? | yes | no |
+
+> **C = C_stat + C_sys**
+
+### 2.4 Data levels
+
+| Level | Contents | What `sncov` does |
+|---|---|---|
+| **A** | raw light curves: flux (or magnitude) against time, per filter | fits the SALT model → level B |
+| **B** | SALT parameters m_B, x1, c with errors and covariances | computes μ (Tripp relation) and every error term |
+| **C** | distance moduli μ with errors | keeps the quoted errors and adds systematics |
+
+All levels end in the same place: a table of μ plus **C**.
 
 ## 3. Installation
 
-You need Python 3.10 or newer. In PowerShell, inside the project folder:
+Python 3.10 or newer is required. In PowerShell, inside the project folder:
 
 ```powershell
 python -m venv .venv
@@ -89,231 +156,370 @@ python -m venv .venv
 pip install -e ".[all]"
 ```
 
-On Linux or macOS, activate with `source .venv/bin/activate` instead.
+On Linux or macOS activate with `source .venv/bin/activate`.
 
-| Install option | Adds |
+| Install target | Adds |
 |---|---|
-| `pip install -e .` | the core only: text, FITS, JSON and NumPy files, no light-curve fitting, no web app |
-| `[lightcurves]` | light-curve fitting (sncosmo, iminuit) |
-| `[app]` | the web app (Streamlit, Plotly) |
-| `[excel]`, `[hdf5]`, `[parquet]` | these file formats |
-| `[dev]` | pytest, for the automated tests |
-| `[all]` | everything above |
+| `pip install -e .` | core only: text, FITS, JSON and NumPy files; no light-curve fitting, no web app |
+| `.[lightcurves]` | SALT light-curve fitting (sncosmo, iminuit) |
+| `.[app]` | the web application (Streamlit, Plotly) |
+| `.[excel]`, `.[hdf5]`, `.[parquet]` | these file formats |
+| `.[dev]` | pytest, for the test suite |
+| `.[docs]` | ReportLab and pypdfium2, to rebuild the PDF documents (the visual guide also needs `.[lightcurves]`) |
+| `.[all]` | everything except `docs` |
 
-The first light-curve fit downloads the SALT model and the filter curves, so it needs the internet. After that they
-are stored on the computer.
+The first light-curve fit downloads the SALT model and filter curves from the sncosmo data server; they are cached
+afterwards, so later fits work offline.
 
-## 4. Using the web app
+## 4. Quick start
 
-Start it with `sncov app`, or on Windows by double-clicking `Start_SN_Covariance_App.bat`. It opens at
-<http://localhost:8501>. It runs on your own computer, and the data you load stays there.
-
-1. **Load settings (optional).** In the sidebar, use **Load a YAML config**, or change the values by hand.
-2. **Load data.** In the tab **1 · Data**, drop one or more files into **Supernova data**.
-3. **Check what was recognised.** **Detected inputs** shows the format, the data level and how each column was
-   understood. If a column is wrong or missing, choose the right one from the lists.
-4. **Build.** Click **Build covariance matrix**. The green message says how long it took.
-5. **Look at the results** in the tab **2 · Results**:
-   - **Validation** says whether the matrix is mathematically valid.
-   - **Covariance matrix** and **Matrix values** show the matrix as an image and as numbers, up to 10 × 10 at a time.
-   - **Hubble diagram** shows distance against redshift.
-   - **Error budget** shows how much each error source contributes.
-   - **Consistency check** shows whether the error sizes fit the data.
-6. **Save** everything as one zip file from the tab **3 · Downloads**, or single files. Each button shows the
-   file's size. For large samples the zip is prepared in the background for up to a minute; the button
-   says **Preparing the zip of everything…** until then (click **Refresh downloads**).
-
-To add your supernovae to a published sample such as Pantheon+, open **Merge with a published sample** in the first
-tab and load its table and its matrix.
-
-[demo/DEMO_GUIDE.md](../demo/DEMO_GUIDE.md) goes through the app click by click with example files.
-
-## 5. Using the command line
-
-| Command | What it does |
-|---|---|
-| `sncov inspect FILE` | shows how a file is understood, without building anything |
-| `sncov build FILE ... -o FOLDER` | builds the matrix and writes all results |
-| `sncov validate MATRIX` | checks any covariance matrix file |
-| `sncov view MATRIX` | prints up to 10 × 10 values of a matrix |
-| `sncov config -o my_config.yaml` | writes a settings file with comments |
-| `sncov simulate -o FOLDER` | writes example data |
-| `sncov app` | starts the web app |
-
-A first try with simulated data:
+The `demo/` folder contains one small file per data level. Each command below was run for this release; the
+result columns show what to expect.
 
 ```powershell
-sncov simulate -o demo_data
-sncov inspect demo_data/demo_salt_params.csv
-sncov build demo_data/demo_salt_params.csv -o results
-sncov view results/covariance_total.cov --table results/hubble_table.csv --size 4
+sncov build demo\A_raw_lightcurves.csv -o results_A
+sncov build demo\B_salt_parameters.FITRES -c demo\survey_config.yaml -o results_B
+sncov build demo\C_distances_no_header.txt -o results_C
 ```
 
-The build keeps 402 of the 405 simulated supernovae and reports `[PASSED]`.
+| Input | Level | Supernovae | Validation | χ²/dof | Ωm | Time |
+|---|---|---|---|---|---|---|
+| `A_raw_lightcurves.csv` | A (8 light curves) | 8 of 8 | passed | 4.3 / 7 = 0.61 | held at 0.3 (too few SNe) | 24 s, mostly fitting |
+| `A_raw_lightcurves_SNANA.zip` | A (SNANA `.DAT` in a zip) | 8 of 8 | passed | 4.3 / 7 = 0.61 | held at 0.3 | 14 s |
+| `B_salt_parameters.FITRES` + config | B | 401 of 405 | passed | 359.4 / 399 = 0.90 | 0.325 ± 0.025 | 7 s |
+| `C_distances_no_header.txt` | C (no header line) | 400 of 400 | passed | 417.5 / 398 = 1.05 | 0.309 ± 0.022 | 4 s |
 
-Useful options of `sncov build`:
+Times include figures and the HTML report.
+
+To start the web application instead:
+
+```powershell
+sncov app
+```
+
+It opens at <http://localhost:8501>. On Windows, double-clicking `Start_SN_Covariance_App.bat` does the same.
+
+## 5. The web application
+
+The application runs locally; uploaded data never leaves the computer. The screen has a **sidebar** for settings
+and four **tabs**.
+
+### 5.1 Sidebar: configuration
+
+| Group | Controls | Notes |
+|---|---|---|
+| Load a YAML config | file upload | fills every control below; *Download this config (YAML)* saves the current values |
+| Standardisation (Tripp relation) | α, β, M; **Fit σ_int per sample** or a fixed σ_int; γ host-mass step and its location | σ_int per survey from a config file is shown under the field |
+| Statistical error model | σ_v peculiar velocity, lensing coefficient, propagate redshift errors, *distance tables: μ errors are already total*, *use the survey's own error model (COVSCALE, COVADD)*, correlate duplicate SNe | |
+| Quality cuts | apply SALT cuts, \|x1\| max, colour range, z min | all cuts are in the config (section 13) |
+| Systematics | one checkbox and size per systematic | a systematic whose data are missing is skipped and reported |
+| Light-curve fitting | SALT model, single-letter band system, band map, Milky Way dust | level A only |
+
+### 5.2 Tab 1 · Data
+
+| Element | Purpose |
+|---|---|
+| **Supernova data** | drop any number of files, or a zip; matrices (`.cov`, `.npy`, `.npz`, FITS image) can be dropped here too |
+| **Light-curve metadata** | optional table of name, z, MWEBV, host mass… for raw light curves whose files lack them |
+| **Merge with a published sample** | a published table plus its matrix (e.g. Pantheon+), to append the new supernovae to it |
+| **Detected inputs** | one line per table: format, data level and number of rows or light curves; expand it to see and correct the column mapping |
+| **A supplied N×N matrix is…** | `auto` (total for level C, systematic for level B), `total`, `systematic` or `ignore` |
+| **Consistency-check fit** | `LCDM`, `wCDM` or `none` |
+| **Also write CSV matrix** | an extra N × N CSV with names (large for big samples) |
+| **Build covariance matrix** | runs the pipeline; a progress bar, then a green message with the measured time |
+
+### 5.3 Tab 2 · Results
+
+**Summary tiles**
+
+| Tile | Meaning |
+|---|---|
+| Supernovae | N, the size of the matrix, and how many supernovae the cuts removed |
+| Validation | *passed ✓* when every required check of section 11 succeeds; otherwise the failing checks are listed |
+| Median σμ (total) | the median of √C_ii: the error of a typical supernova (0.46 × this value ≈ fractional distance error) |
+| Condition number | λ_max / λ_min, the numerical stability of inverting C (section 11.3) |
+| Data level | the level the matrix was built from (raw light curves are reported as B after fitting) |
+| Build time | the measured wall-clock time, including writing the matrix files |
+
+**Sections, top to bottom**
+
+| Section | Content |
+|---|---|
+| Notes | one line per automatic decision (duplicates found, redshift errors that already include velocities, repaired covariances…) |
+| Where the time went | seconds and share for each pipeline stage |
+| Fitted intrinsic scatter per sample | only with *Fit σ_int per sample*: each sample's σ_int and its count; samples at the upper bound usually contain outliers |
+| Covariance matrix | heatmap of the total, statistical, systematic or any single component, as covariance or correlation, sorted by redshift; very large matrices are thinned for display only |
+| Hubble diagram | μ against z, coloured by survey, with error bars and the best-fit line of the consistency check |
+| Consistency check | χ²/dof with its accepted range, Ωm ± error (or "held fixed"), and the model (section 12) |
+| Matrix values | the actual numbers through a movable window of up to 10 × 10, in mag² (covariance) or ρ (correlation), in input or redshift order; *Jump to supernova*, *First row*, *Diagonal block*; *Values as a table* exports the window as CSV |
+| Error budget | the RMS contribution of every component (blue statistical, orange systematic) and a table of the systematics with *applied* / *skipped* and the reason |
+| Hubble-diagram table | every supernova with z, μ and all error columns, in matrix order |
+| Removed by quality cuts, Light-curve fits, Duplicate supernovae | shown when relevant |
+| Merged with published sample | shown after a merge: size, validation and the shared systematics used for the cross terms |
+| Run log & provenance | the full log and the provenance record |
+
+### 5.4 Tab 3 · Downloads
+
+*Download everything (zip)* or any single file (section 14). Each button shows the file size. For large samples
+the figures, HTML report and zip are finished in the background; until then the button reads *Preparing the zip
+of everything…* and *Refresh downloads* updates the page. The individual matrix files are available at once.
+
+### 5.5 Tab 4 · Method & formats
+
+A summary of the method and the table of accepted formats and column names.
+
+## 6. Command line
+
+| Command | Purpose |
+|---|---|
+| `sncov inspect FILE` | show how a file is read (format, level, column mapping) without building |
+| `sncov build FILE ... -o DIR` | build the matrix and write every output |
+| `sncov validate MATRIX` | run the checks of section 11 on any matrix file |
+| `sncov view MATRIX [--table T] [--size 10]` | print up to 10 × 10 values |
+| `sncov config -o my_config.yaml` | write a fully commented settings file |
+| `sncov simulate -o DIR` | write simulated example data |
+| `sncov app [--port 8502]` | start the web application |
+
+Options of `sncov build`:
 
 | Option | Meaning |
 |---|---|
-| `-c my_config.yaml` | use a settings file |
-| `--map z=my_redshift` | say which column is which (can be repeated) |
-| `--meta targets.csv` | redshifts and other information for raw light curves |
+| `-c FILE` | settings file |
+| `--map field=column` | column mapping, repeatable (e.g. `--map z=zCMB`) |
+| `--meta FILE` | metadata for raw light curves |
 | `--base TABLE MATRIX` | merge with a published sample |
-| `--supplied-matrix total`, `systematic` or `ignore` | how to use a matrix loaded with the data |
+| `--supplied-matrix auto\|total\|systematic\|ignore` | how to use a matrix loaded with the data |
 | `--formats cov,cov_parts,npz,fits,csv` | which matrix files to write |
-| `--no-cuts` | keep all supernovae that have valid values |
-| `--no-cosmo`, `--no-report`, `--no-figures` | skip these parts |
+| `--no-cuts` | keep every supernova with valid values |
+| `--no-cosmo`, `--no-report`, `--no-figures` | skip these stages |
 
-`sncov build` returns exit code 0 only if a valid matrix was built, so scripts can test for that. Any other code means
-that the matrix is invalid or could not be built.
+`sncov build` returns exit code 0 only when a valid matrix was produced, so scripts can rely on it.
 
-## 6. Using Python
+## 7. Python API
 
 ```python
 import sncov
 
-result = sncov.run(["demo_data/demo_salt_params.csv"])
+result = sncov.run(["demo/B_salt_parameters.FITRES"])
 
-C = result.covariance.cov                        # the N x N matrix, in mag^2
-table = result.covariance.table                  # the supernovae, in the same order
-print(result.covariance.validation.summary())    # is the matrix valid?
-print(result.covariance.error_budget())          # size of each error source
-
-result.export("results")                         # write all files
+C = result.covariance.cov                        # N x N matrix in mag^2
+table = result.covariance.table                  # supernovae, same order as C
+print(result.covariance.validation.summary())    # validation result
+print(result.covariance.error_budget())          # size of each component
+print(result.cosmology.summary())                # consistency check
+result.export("results")                         # every output file
 ```
 
-With your own settings:
+With custom settings:
 
 ```python
 from sncov import Config, run
 
-config = Config()                                # or Config.from_yaml("my_config.yaml")
-config.standardization.sigma_int = 0.12
+config = Config.from_yaml("demo/survey_config.yaml")   # or Config()
+config.standardization.sigma_int = "fit"
 config.cuts.z_min = 0.01
-result = run(["demo_data/demo_salt_params.csv"], config)
+result = run(["demo/B_salt_parameters.FITRES"], config)
 ```
 
-## 7. Input data
+`result.covariance.stat_components` and `result.covariance.systematics` give every individual component.
 
-### Three kinds of data
+## 8. Input data
 
-The tool recognises the kind of data ("level") from the columns.
+### 8.1 Required columns per level
 
-| Level | What it is | Columns needed |
+| Level | Required | Useful optional columns |
 |---|---|---|
-| **A** | raw light curves | time, filter, flux (or magnitude) and its error; a redshift for each supernova |
-| **B** | SALT parameters | z; m_B (or x0), x1 and c; their errors |
-| **C** | distances | z; μ (or a corrected m_B); its error |
+| A | time, band, flux + error (or mag + error); redshift per supernova (file header, metadata table or column) | MWEBV, host mass, survey |
+| B | z; m_B (or x0), x1, c; their errors | covariances of (m_B, x1, c) or of x0, survey, redshift error, MWEBV, host mass, bias correction and its error, peculiar-velocity error |
+| C | z; μ (or a corrected m_B); its error | survey, redshift error, MWEBV |
 
-Level B lets the tool calculate the most: it works out the distances and all the error terms. At level C the quoted
-errors are normally complete already, so the tool keeps them and adds the systematic errors.
+Surveys name columns differently; `zHD`, `zCMB` and `z` are all recognised as redshift, for example. The full list
+of aliases is `ALIASES` in [schema.py](../src/sncov/schema.py). Unrecognised names can be mapped in the app, with
+`--map`, or with `columns:` in the config. Missing required columns stop the run with a message; nothing is guessed.
 
-Optional columns that improve the result: survey, covariances between m_B, x1 and c, sky position, redshift error,
-host-galaxy mass, Milky Way dust (MWEBV) and bias correction.
-
-### File formats
+### 8.2 File formats
 
 | Type | Formats |
 |---|---|
-| Text | CSV, TSV, space-separated, with or without a header line |
-| Astronomy | FITS tables, SNANA (`.DAT`, FITRES, HEAD + PHOT FITS pairs), ECSV, VOTable, IPAC `.tbl`, JLA `lcparams` |
+| Text tables | CSV, TSV, whitespace-separated, with or without a header line (e.g. Union2.1) |
+| Astronomy | FITS tables, SNANA `.DAT`, SNANA FITRES, SNANA HEAD + PHOT FITS pairs, ECSV, VOTable, IPAC `.tbl`, JLA `lcparams`, Pantheon+ `.dat`, DES `HD.csv` |
 | General | Excel, HDF5, Parquet, JSON |
-| Matrices | Pantheon `.cov`, square text, `.npy`, `.npz`, FITS image |
-| Packed | `.gz` files and `.zip` archives with many files |
+| Matrices | Pantheon `.cov` (N on the first line), square text, `.npy`, `.npz`, FITS image |
+| Containers | `.gz` files and `.zip` archives holding any of the above |
 
-Keep the original names of SNANA `HEAD` and `PHOT` files, because the tool finds the second file from the name of
-the first.
+SNANA `HEAD` and `PHOT` files must keep their original names: the second file is found from the first.
+Housekeeping files shipped in SNANA releases (`.LIST`, `.README`, `.IGNORE`) are skipped inside zips.
 
-### Column names
+### 8.3 Supplied matrices
 
-Surveys use different names for the same thing. The tool knows the usual ones: `zHD`, `zCMB` and `z` are all
-accepted as the redshift, for example. The full list is in [schema.py](../src/sncov/schema.py). Other names can be
-mapped in the app, with `--map`, or in the settings file. If needed columns are missing, the tool stops with a
-message and does not guess.
+A matrix uploaded together with a table is used according to its size:
 
-### Public data to try
+| Matrix size | Interpretation |
+|---|---|
+| N × N | added as `total` or `systematic` (setting *A supplied N×N matrix is…*; `auto` = total for level C, systematic for level B) |
+| 3N × 3N | a JLA-style covariance of (m_B, x1, c) for all supernovae, propagated as **A C_η Aᵀ** |
+| any other size | ignored, with a note in the log |
 
-[examples/public_datasets](../examples/public_datasets/README.md) has download links, settings files and expected
-results for Pantheon+, Union2.1, DES-SN5YR, JLA and Union3.
+A table that carries both SALT parameters and distances, uploaded with a matching N × N total matrix (Pantheon+),
+is processed at level C so that the published errors are used as they are.
 
-## 8. How the matrix is calculated
+## 9. Processing pipeline
 
-The matrix is the sum of a statistical and a systematic part:
+`sncov.pipeline.run` executes these stages; each is timed and logged.
 
-> **C = C_stat + C_sys**
+| # | Stage | Levels | What happens |
+|---|---|---|---|
+| 1 | Read | all | each file is opened, its format and columns recognised, and its level decided |
+| 2 | Light-curve fit | A | the SALT model is fitted to every light curve (sncosmo + iminuit), giving m_B, x1, c, their 3 × 3 covariance and the fit quality; failures are listed with the reason |
+| 3 | Harmonise | all | columns renamed to standard names; m_B and its covariances derived from x0 if needed; invalid per-supernova covariance blocks repaired |
+| 4 | Quality cuts | B (and A after fitting) | defaults: \|x1\| < 3, −0.3 < c < 0.3, σ_x1 < 1.5, σ_peak < 2 days, fit probability > 0.001, z ≥ z_min; rows without a valid error are always removed |
+| 5 | Supplied matrices | all | applied by size (section 8.3) |
+| 6 | Covariance | all | distances (Tripp relation), statistical part, systematic part, optional per-sample σ_int fit, sum and validation |
+| 7 | Merge | optional | block matrix with a published sample |
+| 8 | Consistency check | all | χ² fit of the Hubble diagram (section 12) |
+| 9 | Export | all | matrices, tables, report, configuration and provenance |
 
-Every formula, with its derivation, is in [METHOD.md](METHOD.md). In short:
+Flow per level:
 
-**Step 1: light-curve fit (level A only).** The SALT3 (or SALT2) model is fitted to each light curve. This gives the
-peak brightness m_B, the stretch x1, the colour c and their errors.
+```
+Level A   light curves ─► SALT fit ─► (m_B, x1, c, Σ) ─┐
+Level B   SALT table ─────────────────────────────────┴─► cuts ─► Tripp μ ─► C_stat + C_sys ─┐
+Level C   distance table ───────────────────────────────────────► μ as given ─► σ_μ² + C_sys ┴─► validate ─► check ─► export
+```
 
-**Step 2: quality cuts.** Supernovae with unusual or poorly measured values are removed. The default limits are
-|x1| < 3, |c| < 0.3, x1 error < 1.5, peak-time error < 2 days and fit probability > 0.001. Each removed supernova is
-listed with the reason. Supernovae without a valid measurement error (blank, zero or negative) are always removed,
-even with `--no-cuts`, unless a supplied matrix already holds the errors.
+## 10. The covariance model
 
-**Step 3: distance.** The Tripp relation corrects the brightness for stretch and colour:
+The complete derivations are in [METHOD.md](METHOD.md); this section summarises them.
 
-> μ = m_B − M + α·x1 − β·c + host-mass correction − bias correction
+### 10.1 Distances
 
-**Step 4: statistical part.** These are added on the diagonal:
+> μ = m_B − M + α·x1 − β·c + δ_host − δ_bias
 
-| Term | Formula | Reason |
+with defaults α = 0.148, β = 3.112, M = −19.253 (Pantheon+), host-mass step δ_host = γ(S − ½) at log M★ = 10
+(γ = 0 by default) and δ_bias a supplied bias correction. Level C uses μ from the file.
+
+### 10.2 Statistical part (diagonal)
+
+| Term | Formula | Origin |
 |---|---|---|
-| Light curve | aᵀ Σ a, with a = (1, α, −β) | measurement error of m_B, x1 and c (Σ is their 3 × 3 covariance) |
-| Intrinsic scatter | σ_int² | supernovae are not perfectly equal |
-| Lensing | (0.055 z)² | matter along the way bends the light |
-| Peculiar velocity | (dμ/dz · (1+z) σ_v / c_light)² | galaxies move by themselves, 250 km/s by default |
-| Redshift error | (dμ/dz · σ_z)² | measurement error of the redshift |
-| Bias-correction error | σ_bias² | only if the data has it |
+| Light curve | σ²_mB + α²σ²_x1 + β²σ²_c + 2α C(m_B,x1) − 2β C(m_B,c) − 2αβ C(x1,c) | photometric measurement errors, including their correlations |
+| Intrinsic scatter | σ_int² (one value, per survey, or fitted per sample) | real brightness differences the corrections do not remove |
+| Lensing | (0.055 z)² | magnification by matter along the line of sight |
+| Redshift error | (dμ/dz · σ_z)² | measured redshift uncertainty |
+| Peculiar velocity | (dμ/dz · (1+z) · σ_v / c)², σ_v = 250 km/s | galaxy motions; omitted when the quoted σ_z already includes it (median σ_z·c > 100 km/s) |
+| Bias-correction error | σ²_bias | when supplied |
 
-If two surveys observed the same supernova, the terms that both share are also added off the diagonal.
+dμ/dz is computed exactly for the fiducial cosmology; at low redshift it tends to 2.17 / z. A supernova observed by
+several surveys receives off-diagonal terms for its shared intrinsic, lensing and velocity errors. At level C the
+quoted σμ is taken as the full statistical error.
 
-**Step 5: systematic part.** For each systematic error k, the tool moves the source of the error by 1σ and records
-how much every distance changes. That list of changes is Δμ_k, and then:
+### 10.3 Systematic part
+
+For every systematic source k, the source is shifted by one standard deviation, every distance is recomputed, and
+the change Δμ_k (one number per supernova) is recorded:
 
 > C_sys = Σ_k Δμ_k Δμ_kᵀ
 
-This is where most of the off-diagonal entries come from. By default the tool includes calibration (0.01 mag per
-survey), a redshift shift, Milky Way dust, the bias correction and the host-mass step. A term whose column is missing
-is skipped, and the report says so.
+| Default systematic | Size | Δμ per supernova |
+|---|---|---|
+| Calibration | 0.01 mag per survey | 0.01 for the survey's supernovae, 0 otherwise |
+| Redshift shift | 4 × 10⁻⁵ | dμ/dz · 4 × 10⁻⁵ |
+| Milky Way dust | 5 % of E(B−V) | 0.05 · E(B−V) · (R_B − β), R_B = 4.1 |
+| Bias correction | 10 % | 0.1 · δ_bias |
+| Host-mass step | σ_γ = 0.01 mag | −0.005 below the mass step, +0.005 above (γ · (S − ½)) |
 
-**Step 6: check.** The tool tests that the matrix is finite, symmetric, has a positive diagonal and is positive
-definite (so that it can be inverted). If rounding in the input makes it slightly invalid, it is replaced by the
-nearest valid matrix, and the report shows how large the change was.
+Further types: `parameter` (α, β, M, γ), `column` (your own shifts), `matrix` (an external N × N matrix) and
+`eta_derivatives` (per-supernova derivatives of m_B, x1, c, as published by Union3). Systematics whose input
+columns are missing are skipped and reported.
 
-## 9. Settings
+## 11. Validation and repair
 
-`sncov config -o my_config.yaml` writes all settings with comments. Leave out any setting to keep its default. The
-most important ones:
+### 11.1 Required checks
+
+A matrix **passes** only when all five hold ([validation.py](../src/sncov/validation.py)):
+
+| Check | Requirement | Why |
+|---|---|---|
+| Finite | no NaN or infinite value | any undefined entry makes every later result undefined |
+| Symmetric | \|C_ij − C_ji\| / √(C_ii C_jj) ≤ 10⁻⁵ | shared error is mutual; the tolerance accepts matrices stored as rounded text |
+| Positive diagonal | C_ii > 0 for every i | every supernova has a non-zero error |
+| Positive definite | every eigenvalue > 0 | every combination of distances has a positive variance — no group shares more error than it has |
+| Cholesky factorisation | C = L Lᵀ exists | the factorisation used to evaluate χ²; confirms the matrix is usable in practice |
+
+After the symmetry test the matrix is symmetrised, (C + Cᵀ)/2, before the remaining checks.
+
+### 11.2 Additional diagnostics
+
+| Diagnostic | Action |
+|---|---|
+| Correlations outside [−1, 1] | warning |
+| Condition number above 10¹² | warning: inversion may lose precision |
+| log det C | recorded in `validation.json` for likelihood use |
+
+### 11.3 Condition number
+
+The condition number λ_max / λ_min measures how strongly rounding errors can be amplified when C is inverted.
+Roughly log₁₀(condition number) of the computer's 16 significant digits are lost. Typical values: 13–16 (demo B),
+147 (Union3), 256 (JLA), 2977 (Pantheon+ published matrix); all are far from the 10¹² warning level.
+
+### 11.4 Repair
+
+If rounding or an inconsistent external matrix leaves tiny negative eigenvalues, the matrix is replaced by the
+nearest positive-definite matrix (Higham 1988): eigenvalues below 10⁻¹² λ_max are raised to that floor. The number
+of corrected eigenvalues and the relative change are reported. Individual (m_B, x1, c) covariance blocks with
+|ρ| > 1, which occur in rounded catalogues, are repaired before the matrix is built (14 rows in Pantheon+).
+
+## 12. Consistency check
+
+### 12.1 Purpose
+
+A matrix can be valid yet have unrealistic error sizes. The consistency check fits a cosmological model to the
+Hubble diagram with the full matrix and asks whether the scatter of the data matches the errors the matrix claims.
+It tests the matrix; it is not a measurement of cosmology.
+
+### 12.2 Method
+
+> χ² = rᵀ C⁻¹ r,   r_i = μ_i − μ_model(z_i; Ωm[, w]) − dM
+
+- **Models:** flat ΛCDM (parameter Ωm) or flat wCDM (Ωm, w); H₀ = 70 km/s/Mpc is fixed and the free offset dM
+  absorbs the degeneracy between H₀ and M.
+- **Minimisation:** L-BFGS-B followed by Nelder–Mead, starting at Ωm = 0.3, Ωm limited to 0.01–0.99
+  ([cosmo.py](../src/sncov/cosmo.py)). Union3 needs about 120 χ² evaluations.
+- **Uncertainty:** from the numerical Hessian of χ²/2, equivalent to the range where χ² rises by 1.
+- **Fixed Ωm:** with fewer than 20 supernovae or a maximum redshift below 0.3, Ωm is held at 0.3 and only dM is
+  fitted; χ²/dof remains a valid test of the error sizes.
+- **Degrees of freedom:** dof = N − number of fitted parameters (2 for ΛCDM, 3 for wCDM, 1 with Ωm fixed).
+
+### 12.3 Interpretation
+
+| Result | Accepted range | Meaning outside the range |
+|---|---|---|
+| χ²/dof | 1 ± max(0.2, 3√(2/dof)) | above: errors underestimated, outliers or a wrong column; below: errors overestimated, e.g. a term counted twice |
+| Ωm | 0.2 – 0.45 | a column mapping or sign problem |
+
+Example (Union3): χ²/dof = 2159.3 / 2085 = 1.036, accepted range 1 ± 0.20; Ωm = 0.349 ± 0.030.
+
+## 13. Configuration reference
+
+`sncov config -o my_config.yaml` writes every setting with comments. Omitted settings keep their defaults.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `standardization.alpha`, `beta` | 0.148, 3.112 | stretch and colour coefficients (Pantheon+ values) |
-| `standardization.M` | −19.253 | absolute magnitude |
-| `standardization.sigma_int` | 0.10 | intrinsic scatter: one number, one per survey, or `fit` |
-| `uncertainties.sigma_vpec_kms` | 250 | galaxy velocities in km/s |
-| `uncertainties.lensing_coeff` | 0.055 | lensing error divided by z |
-| `uncertainties.use_survey_error_model` | false | use the COVSCALE and COVADD columns of Pantheon+ or DES tables |
-| `cuts.*` | see step 2 above | quality cuts |
-| `lightcurve.model` | salt3 | model for raw light curves |
-| `lightcurve.band_map` | empty | which filter is which, e.g. `{g: desg, r: desr}` |
-| `prefer_level` | auto | `B` or `C`, for tables that have both SALT parameters and distances |
-| `columns` | empty | column mapping, e.g. `{z: my_redshift}` |
-| `systematics` | the five above | list of systematic errors |
-
-Types of systematic error that can be listed:
-
-| `type` | Meaning |
-|---|---|
-| `calibration` | brightness offset, for each survey |
-| `redshift` | the same redshift shift for all supernovae |
-| `mwebv` | scale error of the Milky Way dust map |
-| `biascor` | scale error of the bias correction |
-| `parameter` | error of α, β, M or the host-mass step |
-| `column` | your own shift for each supernova, from a column |
-| `matrix` | your own N × N matrix |
-| `eta_derivatives` | shifts of (m_B, x1, c) for each supernova, as published by Union3 |
+| `standardization.alpha`, `beta`, `M` | 0.148, 3.112, −19.253 | Tripp coefficients and absolute magnitude |
+| `standardization.sigma_int` | 0.10 | a number, `{default: …, SURVEY: …}`, or `fit` |
+| `standardization.gamma`, `mass_step` | 0, 10 | host-mass step size and location |
+| `uncertainties.sigma_vpec_kms` | 250 | peculiar-velocity dispersion |
+| `uncertainties.lensing_coeff` | 0.055 | lensing σ / z |
+| `uncertainties.zerr_includes_vpec` | auto | whether quoted redshift errors already contain velocities |
+| `uncertainties.level_c_err_is_total` | true | level-C errors are complete |
+| `uncertainties.use_survey_error_model` | false | use COVSCALE / COVADD columns (Pantheon+, DES) |
+| `cuts.*` | section 9 | quality cuts |
+| `duplicates.enabled` | true | correlate repeated supernovae |
+| `lightcurve.model`, `band_map`, `band_prefix` | salt3, {}, sdss | light-curve fitting |
+| `prefer_level` | auto | force `B` or `C` for tables carrying both |
+| `columns` | {} | column mapping, e.g. `{z: my_redshift}` |
+| `systematics` | the five of section 10.3 | list of systematics |
+| `fiducial.H0`, `Om0` | 70, 0.3 | cosmology for dμ/dz and the fixed-Ωm check |
 
 Example:
 
@@ -325,39 +531,33 @@ systematics:
   - {name: beta_error, type: parameter, parameter: beta, sigma: 0.05}
 ```
 
-A `systematics` list in your file **replaces** the default list, so include every term you want.
+A `systematics` list **replaces** the default list, so it must contain every term wanted. For existing public
+samples the settings come from the survey's own documentation; ready-made configurations for Pantheon+, JLA,
+Union2.1, DES-SN5YR and Union3 are in [examples/public_datasets](../examples/public_datasets/README.md). For a new
+survey they are set from its instrument calibration and analysis choices.
 
-## 10. Output files
+## 14. Output files
 
 | File | Content |
 |---|---|
-| `covariance_total.cov` | the matrix as text: first N, then the N × N values (Pantheon+ format) |
-| `covariance.npz` | NumPy file with the total, statistical and systematic matrices and every component |
+| `covariance_total.cov` | total matrix as text: N on the first line, then N × N values (Pantheon+ format) |
+| `covariance.npz` | NumPy archive: total, statistical, systematic and every component |
 | `covariance.fits` | the same as FITS, with the supernova table |
-| `hubble_table.csv` | name, redshift, distance and errors of each supernova, **in the same order as the matrix** |
-| `error_budget.csv` | size of each error source |
-| `removed_by_cuts.csv` | removed supernovae and the reason |
-| `lightcurve_fits.csv` | fitted parameters (raw light curves only) |
-| `merged_covariance.cov`, `merged_table.csv` | the merged sample (only when merging) |
-| `validation.json` | results of the matrix checks |
-| `report.html`, `figures/` | report that opens in any browser, and its figures |
-| `config_used.yaml` | all settings of the run |
-| `provenance.json` | checksums of the input files, software versions, time and log |
+| `hubble_table.csv` | name, z, μ and every error column, **in matrix order** |
+| `error_budget.csv` | RMS size of every component |
+| `removed_by_cuts.csv` | removed supernovae with the reason |
+| `lightcurve_fits.csv` | fitted SALT parameters (level A) |
+| `merged_covariance.cov`, `merged_table.csv` | merged sample (after a merge) |
+| `validation.json` | every check of section 11, and repair details |
+| `report.html`, `figures/` | self-contained report with all figures |
+| `config_used.yaml` | every setting of the run; rerunning with it reproduces the matrix exactly |
+| `provenance.json` | SHA-256 of every input, software versions, time, host and run log |
 
-With `--formats` you can also write `covariance_stat.cov` and `covariance_sys.cov` (`cov_parts`) and
-`covariance_total.csv` (`csv`).
+`--formats` adds `covariance_stat.cov` and `covariance_sys.cov` (`cov_parts`) and `covariance_total.csv` (`csv`).
 
-To repeat a run, use the same data with `-c config_used.yaml`.
+## 15. Using the matrix in a cosmology fit
 
-## 11. Using the matrix for cosmology
-
-The distances μ and the matrix C go into
-
-> χ² = rᵀ C⁻¹ r, with r = μ − μ_model − offset
-
-The best cosmology is the one with the smallest χ². The offset is a free number, because supernovae alone cannot
-separate their absolute brightness from the Hubble constant. This complete example uses only the exported files and
-no `sncov` code:
+The exported files are sufficient on their own; no `sncov` code is needed:
 
 ```python
 import numpy as np
@@ -384,135 +584,136 @@ curvature = (chi2(best.x + h) - 2 * chi2(best.x) + chi2(best.x - h)) / h**2
 print(f"Om = {best.x:.3f} +- {np.sqrt(2 / curvature):.3f}")
 ```
 
-For the simulated data of section 5 this prints `Om = 0.293 +- 0.025`. The true value in the simulation is 0.3.
+## 16. Verification
 
-The app and the command line run a similar fit, called the **consistency check**. The number to look at is χ²/dof:
+### 16.1 Automated tests
 
-- **close to 1:** the error sizes fit the scatter of the data;
-- **much larger than 1:** the errors are too small, or the data has outliers;
-- **much smaller than 1:** the errors are too large.
+`pytest` runs **79 tests**: every formula against an independent calculation, every reader, validation and repair,
+reproducibility from `config_used.yaml`, the command line and the web application. All pass in this release.
 
-## 12. How the tool was checked
+### 16.2 Published data
 
-**Against published data.** The same supernovae were put into the tool, and the matrices were compared:
+| Data set | Level | Result | Published / reference |
+|---|---|---|---|
+| Union3 (2087 SNe, 517 systematics) | B | matrix identical to an independent NumPy calculation (all 4,355,569 entries); χ²/dof 1.036, Ωm 0.349 ± 0.030 | UNITY: Ωm 0.356 |
+| JLA (740 SNe, published C_η) | B | identical to JLA's recipe up to rounding (5 × 10⁻¹⁵ mag²); χ²/dof 0.925, Ωm 0.295 ± 0.033 | 0.295 ± 0.034 |
+| Pantheon+ with its published matrix | C | same 1590 supernovae selected; χ²/dof 0.883, Ωm 0.332 ± 0.018 | 0.334 ± 0.018 |
+| Pantheon+ from SALT parameters | B | 1590 kept, 111 removed (exactly the z < 0.01 rows); with the survey's error model, median σ ratio 0.985 and off-diagonal correlation 0.995 against the published matrix | — |
+| CfA3 raw light curves (186) | A | 129 pass the cuts; valid; χ²/dof 0.974 with Ωm held at 0.3 | — |
 
-| Data | Compared with | Result |
+What these comparisons establish: where a survey's systematics are supplied (Union3, JLA, Pantheon+), the tool
+propagates them exactly. With the tool's **generic default systematics** instead, Pantheon+ error sizes are close
+(median ratio 1.05) but the off-diagonal structure is not (correlation 0.11): realistic systematics must come from
+the survey.
+
+### 16.3 Simulations
+
+In 100 simulated surveys with true Ωm = 0.300 the mean recovered value was 0.304, with pulls of width 1.10
+(1.00 is ideal). Without the systematic part the width was 1.90, showing that the off-diagonal terms matter.
+
+### 16.4 Reproducing the checks
+
+| Command | Checks | Needs |
 |---|---|---|
-| Union3, 2087 supernovae | the equation calculated separately in NumPy | all 4,355,569 entries identical |
-| JLA, 740 supernovae | JLA's published recipe and files | identical up to rounding (5 × 10⁻¹⁵ mag²) |
-| Pantheon+, 1590 supernovae | the published matrix | median error size 0.985 of the published one; correlation of the off-diagonal entries 0.995 |
+| `pytest` | 79 automated tests | internet for the first light-curve test |
+| `python tools/verify_matrix.py` | Union3 matrix against an independent calculation | nothing else |
+| `python tools/compare_with_pantheon.py` | Pantheon+ comparison | Pantheon+ files (`tools/prepare_public_datasets.py`) |
+| `python tools/validate_all.py` | end-to-end checks of every feature | the public datasets |
 
-What these comparisons show, and what they don't:
+The last full report is [validation/validation_report.html](../validation/validation_report.html).
 
-- The systematic errors were **supplied** from each survey's published files. The Pantheon+ comparison also used that
-  survey's COVSCALE and COVADD columns. So the comparisons test the calculation, not whether the tool can work out a
-  survey's systematic errors by itself.
-- With the tool's **general default errors**, the Pantheon+ error sizes are still close (median ratio 1.05), but the
-  off-diagonal entries are not (correlation 0.11).
+## 17. Performance
 
-**Effect on cosmology.** With the same Pantheon+ distances and the same separate fit, our matrix gives
-Ωm = 0.335 ± 0.018 and the published matrix gives 0.331 ± 0.018.
+Measured on the development computer (Windows 11, laptop CPU):
 
-**Against a known truth.** In 100 simulated surveys with a true Ωm of 0.300, the average result was 0.304. The errors
-were about 10% too small (pull width 1.10, where 1.00 is perfect). Without the systematic part they were far too small
-(1.90).
-
-**Repeat the checks:**
-
-| Command | What it does | Needs |
-|---|---|---|
-| `pytest` | 77 automated tests | internet for the light-curve tests, the first time |
-| `python tools/verify_matrix.py` | the Union3 comparison | nothing else |
-| `python tools/compare_with_pantheon.py` | the Pantheon+ comparison | Pantheon+ files, see `tools/prepare_public_datasets.py` |
-| `python tools/validate_all.py` | 75 checks of every feature | the public datasets |
-
-The last results are in [validation/validation_report.html](../validation/validation_report.html) (download it and
-open it in a browser). All 75 checks passed.
-
-## 13. Limits
-
-- **Only Type Ia supernovae.** The tool does not classify supernovae or remove other types.
-- **Systematic errors must come from the survey.** The defaults are general values and a starting point. For a
-  publication, enter the survey's own calibration errors and other systematics.
-- **α, β and M are not fitted.** They are settings. Use the values of your own analysis.
-- **Selection bias is not calculated.** A bias correction is used if the data contains one.
-- **Outliers are not removed automatically**, apart from the quality cuts.
-- **"Any format" means the formats in section 7.** An unknown column name has to be mapped by hand, and an unknown
-  filter has to be named in `lightcurve.band_map`.
-- **Size.** Time and memory grow quickly with N. 2087 supernovae took about 27 seconds on the development computer.
-  Raw light curves take longer, because each one is fitted: 342 took about 6½ minutes in one run.
-
-## 14. Common problems
-
-| Problem | What to do |
+| Case | Time |
 |---|---|
-| "could not recognise the columns" | Run `sncov inspect FILE` to see what is missing, then map the columns |
-| "cannot map band … to an sncosmo bandpass" | Add the filter to `lightcurve.band_map`, e.g. `{g: desg}` |
-| Light curves fail because there is no redshift | Add a table with `name` and `z` using `--meta`, or the metadata box in the app |
-| "Light-curve fitting needs sncosmo + iminuit" | `pip install -e ".[lightcurves]"` |
-| Many supernovae are removed | Read `removed_by_cuts.csv`. For published samples that were already selected, relax the cuts as in [pantheon_salt.yaml](../examples/public_datasets/pantheon_salt.yaml) |
-| "ignored …: size does not match" | The matrix must have one row for each row of the table, in the same order |
-| χ²/dof is far from 1 | Check the columns and the filters' magnitude system, then try `sigma_int: fit` |
-| A systematic error is missing from the result | Its column is not in the data. The report gives the reason |
-| The app does not open | Go to <http://localhost:8501> yourself. If the port is in use, run `sncov app --port 8502` |
+| 400 supernovae, level B or C | under 1 s for the matrix; 4–7 s including figures and report |
+| Pantheon+, 1590 supernovae | 5 s |
+| Union3, 2087 supernovae, σ_int fitted for 25 samples | 22 s |
+| 186 raw light curves (CfA3) | about 1.5 min, dominated by light-curve fitting |
 
-## 15. Code structure
+Memory and time grow with N²–N³ for the matrix algebra; light-curve fitting grows linearly with the number of
+light curves.
+
+## 18. Limitations
+
+- Type Ia supernovae only; no classification.
+- Systematic uncertainties must be supplied for publication work; the defaults are generic starting values.
+- α, β and M are settings, not fitted parameters.
+- Selection bias is not simulated; a supplied bias correction is used.
+- Outliers are not removed beyond the quality cuts.
+- "Any format" means the formats of section 8.2; unknown column names and filters must be mapped.
+
+## 19. Troubleshooting
+
+| Symptom | Remedy |
+|---|---|
+| "could not recognise the columns" | `sncov inspect FILE`, then map the columns |
+| "cannot map band … to an sncosmo bandpass" | add the filter to `lightcurve.band_map`, e.g. `{g: desg}` |
+| Light curves fail for lack of a redshift | supply a metadata table (`--meta` or the metadata box) |
+| "Light-curve fitting needs sncosmo + iminuit" | `pip install -e ".[lightcurves]"` |
+| Many supernovae removed | read `removed_by_cuts.csv`; relax the cuts for samples that are already selected |
+| "ignored …: size does not match" | a supplied matrix must have one row per table row, in the same order |
+| χ²/dof far from 1 | check the column mapping and magnitude system, then try `sigma_int: fit` |
+| A systematic is missing from the result | its input column is absent; the error-budget table gives the reason |
+| The app does not open | browse to <http://localhost:8501>; if the port is busy, `sncov app --port 8502` |
+
+## 20. Code structure and extension
 
 ```
 src/sncov/
-  readers.py       reads every file format
-  schema.py        column names and data levels
-  lightcurve.py    SALT fits of raw light curves
-  quality.py       quality cuts, repeated supernovae
-  standardize.py   distances (Tripp relation) and light-curve errors
-  covariance.py    statistical part, and the sum C = C_stat + C_sys
-  systematics.py   systematic part
-  scatter.py       fit of the intrinsic scatter
-  validation.py    matrix checks and repair
-  merge.py         merging with a published sample
-  cosmo.py         theory distances and the consistency check
-  pipeline.py      runs all the steps in order
-  config.py        settings (template: data/default_config.yaml)
-  export.py        output files
-  report.py        HTML report          plots.py   its figures
-  viewer.py        10 x 10 matrix window
-  timing.py        time measurement
-  simulate.py      simulated supernovae
-  app.py           web app              cli.py     command line
-tests/             automated tests
-tools/             checks against published data, and data preparation
-examples/          example data, example results, public datasets
-demo/              files and script for a demonstration
-external/          Pantheon+ and Union3 files used by the checks
-validation/        results of the last full check
-docs/              this document and METHOD.md
+  readers.py       every file format                schema.py      column names, data levels
+  lightcurve.py    SALT fits of raw light curves     quality.py     cuts, duplicates
+  standardize.py   Tripp distances, light-curve errors
+  covariance.py    statistical part, C = C_stat + C_sys
+  systematics.py   systematic part                   scatter.py     per-sample σ_int fit
+  validation.py    checks and repair                 merge.py       merging with a published sample
+  cosmo.py         distances and the consistency check
+  pipeline.py      runs the stages in order          config.py      settings
+  export.py        output files                      report.py, plots.py   HTML report
+  viewer.py        10 × 10 matrix window             timing.py      stage timing
+  simulate.py      simulated data                    app.py, cli.py web app and command line
+tests/        automated tests            tools/       verification and data preparation
+examples/     example data and public-dataset configurations
+demo/         demonstration files        external/    Pantheon+ and Union3 reference files
+validation/   last full verification     docs/        documentation and its sources
 ```
 
-**To add a column name**, add it to `ALIASES` in `schema.py`. **To add a systematic error type**, add a case to
-`evaluate()` in `systematics.py`: it only has to return the distance shifts Δμ for a 1σ change. **To add a file
-format**, add a reader in `readers.py` that returns a table. In each case add a test in `tests/` and run `pytest`.
+- **New column name:** add it to `ALIASES` in `schema.py`.
+- **New systematic type:** add a case to `evaluate()` in `systematics.py` that returns Δμ for a 1σ shift.
+- **New file format:** add a reader in `readers.py` that returns a table.
+- In every case add a test under `tests/` and run `pytest`.
 
-## 16. Glossary
+The PDF documents are rebuilt with `python docs/build/build_docs.py` (requires `pip install -e ".[docs,lightcurves]"` and the Windows fonts Calibri, Consolas and Segoe UI).
+
+## 21. Glossary
 
 | Term | Meaning |
 |---|---|
-| Type Ia supernova | exploding white dwarf star with a nearly constant peak brightness |
-| Redshift, z | how much the expansion of the universe has stretched the light |
-| Light curve | brightness of a supernova over time |
-| SALT2, SALT3 | standard models that describe Type Ia light curves |
-| m_B, x1, c | peak brightness, stretch (duration) and colour from the SALT fit |
-| α, β | strength of the stretch and colour corrections |
-| M | absolute magnitude, the standard true brightness |
-| Distance modulus, μ | distance written in magnitudes |
-| σ_int | intrinsic scatter: brightness differences that the corrections don't explain |
-| Statistical error | random error, mostly separate for each supernova |
-| Systematic error | error with a common cause, shared by many supernovae |
-| Positive definite | property that a matrix needs so that it can be used as a covariance and inverted |
-| χ²/dof | how well the errors match the scatter; about 1 is good |
-| Ωm | matter density: the share of matter in the universe |
+| Type Ia supernova | thermonuclear explosion of a white dwarf with a nearly standard peak brightness |
+| Redshift z | stretching of light by cosmic expansion; larger z means farther away |
+| Light curve | brightness against time in each filter |
+| MJD | Modified Julian Date, a continuous day count used for observation times |
+| SALT2 / SALT3 | standard empirical models of Type Ia light curves |
+| m_B, x1, c | peak magnitude, stretch and colour from a SALT fit |
+| α, β, M | stretch and colour coefficients, and absolute magnitude, of the Tripp relation |
+| Distance modulus μ | distance expressed in magnitudes |
+| σ, σ² | error (standard deviation) and its square (variance) |
+| Covariance | shared variance of two quantities |
+| Correlation ρ | covariance divided by both errors; between −1 and +1 |
+| σ_int | intrinsic scatter: brightness differences not removed by the corrections |
+| Statistical error | random, independent for each supernova |
+| Systematic error | a common cause shared by many supernovae |
+| Eigenvalue | variance of the matrix along one independent direction; all must be positive |
+| Positive definite | every combination of distances has positive variance |
+| Cholesky factorisation | C = L Lᵀ, the "square root" of a matrix |
+| Condition number | λ_max / λ_min, numerical stability of inversion |
+| χ², dof | goodness-of-fit sum and degrees of freedom; χ²/dof ≈ 1 for honest errors |
+| Ωm | matter density parameter of the universe |
 
-## References
+## 22. References
 
-Tripp 1998 · Conley et al. 2011 (SNLS3) · Betoule et al. 2014 (JLA) · Kenworthy et al. 2021 (SALT3) ·
-Brout et al. 2022 and Scolnic et al. 2022 (Pantheon+) · Rubin et al. 2023 (Union3) · DES Collaboration 2024
-(DES-SN5YR) · Jönsson et al. 2010 (lensing) · Higham 1988 (nearest valid matrix)
+Tripp 1998 · Higham 1988 · Jönsson et al. 2010 · Conley et al. 2011 (SNLS3) · Betoule et al. 2014 (JLA) ·
+Kenworthy et al. 2021 (SALT3) · Brout et al. 2022, Scolnic et al. 2022 (Pantheon+) · Rubin et al. 2023 (Union3) ·
+DES Collaboration 2024 (DES-SN5YR).

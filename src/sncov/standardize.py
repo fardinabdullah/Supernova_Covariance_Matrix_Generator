@@ -6,8 +6,6 @@ and the per-supernova 3x3 covariance of (mB, x1, c).
 """
 from __future__ import annotations
 
-from typing import Optional
-
 import numpy as np
 import pandas as pd
 

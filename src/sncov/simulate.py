@@ -69,7 +69,6 @@ def simulate_distance_table(df_salt: pd.DataFrame, alpha=0.148, beta=3.112, M=-1
                             sigma_int=0.10) -> pd.DataFrame:
     """Convert a simulated level-B table into a level-C (Hubble diagram) table."""
     mu = df_salt["mB"] - M + alpha * df_salt["x1"] - beta * df_salt["c"]
-    a = np.array([1, alpha, -beta])
     var = (df_salt["mBERR"] ** 2 + (alpha * df_salt["x1ERR"]) ** 2 + (beta * df_salt["cERR"]) ** 2
            + 2 * alpha * df_salt["COV_mB_x1"] - 2 * beta * df_salt["COV_mB_c"] - 2 * alpha * beta * df_salt["COV_x1_c"])
     from .cosmo import C_KMS, dmu_dz

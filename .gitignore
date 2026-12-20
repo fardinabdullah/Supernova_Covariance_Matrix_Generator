@@ -6,3 +6,6 @@ __pycache__/
 # large generated matrices and downloaded datasets (rebuild with tools/ and sncov build)
 external/union3/sncov_output/
 sncov_test_datasets_*/
+
+# generated when the PDF documents are rebuilt (docs/build/build_docs.py)
+docs/build/fig/

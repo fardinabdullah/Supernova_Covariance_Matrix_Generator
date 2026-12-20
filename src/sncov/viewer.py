@@ -13,8 +13,6 @@ from typing import Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from .validation import correlation
-
 MAX_WINDOW = 10
 
 

@@ -22,7 +22,7 @@ from .readers import LightCurve, Loaded, LoadedMatrix, LoadedTable, load
 from .schema import DataLevel, missing_for
 from .standardize import ensure_mb, compute_mu, lc_variance, repair_blocks, salt_cov_blocks
 from .validation import validate
-from .timing import StageTimer, format_seconds
+from .timing import StageTimer
 
 Progress = Optional[Callable[[str, float], None]]
 
@@ -227,8 +227,6 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
 
     # 2 ------------------------------------------------- light-curve fitting
     lc_fits = lc_fail = None
-    n_lc = sum(len(t.lightcurves) for t in lc_tabs)
-    n_points = sum(len(lc.data) for t in lc_tabs for lc in t.lightcurves)
     _t_lc = timer.stage("light-curve fit") if lc_tabs else None
     if _t_lc:
         _t_lc.__enter__()
@@ -272,7 +270,8 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
     with timer.stage("quality cuts"):
         # errors may come from a supplied matrix instead of the table (see step 5)
         sizes = {m.matrix.shape[0] for m in matrices}
-        errors_supplied = (3 * n_input in sizes) if level is DataLevel.SALT else             (n_input in sizes and supplied_matrix in ("auto", "total"))
+        errors_supplied = ((3 * n_input in sizes) if level is DataLevel.SALT
+                           else (n_input in sizes and supplied_matrix in ("auto", "total")))
         kept, removed = apply_cuts(df, cfg.cuts, level, need_errors=not errors_supplied)
     say(f"quality cuts: kept {len(kept)} of {n_input}, removed {len(removed)}", 0.75)
     if len(kept) < 2:
