@@ -48,7 +48,7 @@ from .schema import (
 PathLike = Union[str, os.PathLike]
 
 #: SNANA metadata that is only meaningful when positive (-9 = undefined)
-_SNANA_POSITIVE = {"z", "zhel", "host_logmass", "vpec_err", "t0_guess"}
+_SNANA_POSITIVE = {"calibrator_mu", "calibrator_mu_err", "z", "zhel", "host_logmass", "vpec_err", "t0_guess"}
 
 #: SNANA FLUXCAL convention: mag = 27.5 - 2.5 log10(FLUXCAL)
 SNANA_ZP = 27.5
@@ -217,7 +217,8 @@ def _parse_snana_lc(text: str, source: str) -> LightCurve:
                        ("MWEBV", "mwebv"), ("RA", "ra"), ("DECL", "dec"), ("DEC", "dec"),
                        ("SUBSURVEY", "survey"), ("SURVEY", "survey"), ("HOSTGAL_LOGMASS", "host_logmass"),
                        ("HOST_LOGMASS", "host_logmass"), ("VPEC_ERR", "vpec_err"), ("PEAKMJD", "t0_guess"),
-                       ("SEARCH_PEAKMJD", "t0_guess")]:
+                       ("SEARCH_PEAKMJD", "t0_guess"), ("IS_CALIBRATOR", "is_calibrator"), ("CEPH_DIST", "calibrator_mu"),
+                       ("CEPH_DIST_ERR", "calibrator_mu_err")]:
         if key in meta and canon not in m2:
             v = meta[key]
             val = float(v) if _is_num(v) else v
@@ -315,7 +316,7 @@ def _parse_delimited(text: str) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Light-curve assembly
 # ---------------------------------------------------------------------------
-_META_COLS = ["z", "zhel", "zerr", "vpec_err", "mwebv", "ra", "dec", "survey", "host_logmass", "host_logmass_err"]
+_META_COLS = ["is_calibrator", "calibrator_mu", "calibrator_mu_err", "z", "zhel", "zerr", "vpec_err", "mwebv", "ra", "dec", "survey", "host_logmass", "host_logmass_err"]
 
 
 def _standardize_phot(df: pd.DataFrame, default_zpsys: str = "") -> pd.DataFrame:
@@ -442,7 +443,8 @@ def _load_snana_fits(head: Path, phot: Path) -> LoadedTable:
             meta: Dict[str, Any] = {}
             for key, canon in [("REDSHIFT_HELIO", "zhel"), ("REDSHIFT_FINAL", "z"), ("MWEBV", "mwebv"),
                                ("RA", "ra"), ("DEC", "dec"), ("DECL", "dec"), ("REDSHIFT_FINAL_ERR", "zerr"),
-                               ("HOSTGAL_LOGMASS", "host_logmass"), ("VPEC_ERR", "vpec_err")]:
+                               ("HOSTGAL_LOGMASS", "host_logmass"), ("VPEC_ERR", "vpec_err"), ("IS_CALIBRATOR", "is_calibrator"), ("CEPH_DIST", "calibrator_mu"),
+                       ("CEPH_DIST_ERR", "calibrator_mu_err")]:
                 if key in hcols and canon not in meta:
                     val = float(row[hcols[key]])
                     if canon in _SNANA_POSITIVE and val <= 0:

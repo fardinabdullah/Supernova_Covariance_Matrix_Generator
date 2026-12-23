@@ -288,6 +288,13 @@ N × N blocks (JLA, Betoule+2014, eq. 11):
 
 At the configured α, β the blocks reproduce the matrix of §5–7 to 10⁻¹⁵ (checked on every run).
 
+**Final distances.** μ and C_μ are then rebuilt with the fitted α̂, β̂ (`fit.use_fitted_alpha_beta`), so the configured
+values are only starting values. A fitted σ_int is kept from the first pass.
+
+**Calibrators.** A calibrator's residual does not involve its redshift, so the peculiar-velocity, redshift-error and
+redshift-shift terms are removed from its rows and columns of V₀ for the fit, and the variance of its independent distance
+(`CEPH_DIST_ERR`) is added, fully correlated between SNe with the same host distance. A supplied total matrix is not changed.
+
 **χ².** With u = (m, b), m = M − M_ref and b = 5 log₁₀(H₀/70):
 
   r = μ_obs(α, β) − m − [μ_th(z; 70, Ω_m, w) − b·h],   h_i = 1 (Hubble flow), 0 (calibrator)
@@ -304,7 +311,7 @@ and σ_H₀ = H₀ ln10/5 · σ_b. dof = N − n_par (+1 with an M prior).
 **Results.** Pantheon+SH0ES (77 calibrators, published matrix): H₀ = 73.53 ± 1.0, Ω_m = 0.332 ± 0.018
 (published 73.6 ± 1.1, 0.334 ± 0.018). JLA (published blocks): α = 0.1413 ± 0.0064,
 β = 3.103 ± 0.081, Ω_m = 0.294 ± 0.034 (published 0.141 ± 0.006, 3.101 ± 0.075, 0.295 ± 0.034).
-12 simulated surveys: mean α 0.149, β 3.08, Ω_m 0.294 (truth 0.148, 3.112, 0.3).
+75 simulated surveys with calibrators (true H₀ 73): mean 73.08, pull width 1.03. 12 simulated surveys: mean α 0.149, β 3.08, Ω_m 0.294 (truth 0.148, 3.112, 0.3).
 
 ## 10. Reproducibility  (`pipeline.py`, `report.py`)
 

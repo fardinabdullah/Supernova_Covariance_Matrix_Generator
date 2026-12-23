@@ -129,12 +129,65 @@ def _num_hessian(f, x, steps):
     return H
 
 
+def redshift_terms(cov) -> np.ndarray:
+    """The part of a built covariance that comes from the redshifts: peculiar velocities, redshift errors
+    and coherent redshift shifts.  It is the error of the distance *predicted* from z, so it does not apply
+    to calibrators, which are compared with their independent distance."""
+    comps, n = cov.stat_components, cov.n
+    R = np.zeros((n, n))
+    for k in ("peculiar_velocity", "redshift_error"):
+        if k in comps:
+            R += comps[k]
+    for s in cov.systematics:
+        if s.applied and s.matrix is not None and s.type == "redshift":
+            R += s.matrix
+    if "duplicates" in comps and ("intrinsic" in comps or "survey_scatter" in comps):
+        # duplicates share intrinsic + lensing + velocity errors; the rest after the first two is velocity
+        D = comps["duplicates"]
+        sig = [np.sqrt(np.diag(comps[k])) for k in ("intrinsic", "survey_scatter", "lensing") if k in comps]
+        R += np.where(D != 0, np.clip(D - sum(np.outer(s, s) for s in sig), 0, None), 0.0)
+    return R
+
+
+def _calibrator_correction(table, calib, cmu, redshift_cov, total_supplied, notes):
+    """N x N matrix to add to C for the calibrators: minus the redshift terms, plus the error of the
+    independent distances (shared by SNe in the same host, recognised by an identical distance)."""
+    n = len(calib)
+    dC = np.zeros((n, n))
+    if not calib.any():
+        return None
+    if total_supplied:
+        notes.append("the supplied total matrix is used unchanged for the calibrators (it must include the "
+                     "errors of their independent distances)")
+        return None
+    if redshift_cov is not None:
+        either = calib[:, None] | calib[None, :]
+        dC -= np.where(either, redshift_cov, 0.0)
+        notes.append("calibrators: velocity and redshift errors left out (they are compared with their "
+                     "independent distance, not with their redshift)")
+    err = np.zeros(n)
+    if "calibrator_mu_err" in table.columns:
+        e = np.asarray(table["calibrator_mu_err"], dtype=float)
+        ok = calib & np.isfinite(e) & (e > 0)
+        err[ok] = e[ok]
+    if (calib & (err == 0)).any():
+        notes.append(f"{int((calib & (err == 0)).sum())} calibrator(s) have no error on their independent distance "
+                     "(column CEPH_DIST_ERR): the error of H0 is too small by that part")
+    i = np.where(calib)[0]
+    same = cmu[i][:, None] == cmu[i][None, :]
+    dC[np.ix_(i, i)] += np.where(same, np.outer(err[i], err[i]), 0.0)
+    return dC
+
+
 def fit_parameters(table, cov: np.ndarray, fcfg, std, fiducial, eta: Optional[EtaCovariance] = None,
-                   model: Optional[str] = None) -> ParameterFitResult:
+                   model: Optional[str] = None, redshift_cov: Optional[np.ndarray] = None,
+                   total_supplied: bool = False) -> ParameterFitResult:
     """Fit H0, Omega_m (w) and, with ``eta``, alpha and beta.
 
     table : the Hubble-diagram table (z, zhel, mu, and calibrator columns if any)
     cov   : the distance covariance (used when alpha and beta are not fitted)
+    redshift_cov : its redshift part (:func:`redshift_terms`), taken off for the calibrators
+    total_supplied : ``cov`` is a published total matrix: calibrators are left as they are
     fcfg  : :class:`sncov.config.ParameterFit`;  std, fiducial : standardisation and fiducial settings
     """
     model = (model or fcfg.model).upper()
@@ -156,6 +209,7 @@ def fit_parameters(table, cov: np.ndarray, fcfg, std, fiducial, eta: Optional[Et
     n_cal = int(calib.sum())
     if (~used).any():
         notes.append(f"{int((~used).sum())} SN(e) below z = {fcfg.z_min} left out (not calibrators)")
+    dC = _calibrator_correction(table, calib, cmu, redshift_cov, total_supplied, notes)
     idx = np.where(used)[0]
     z_u, zh_u = z[idx], (zhel[idx] if zhel is not None else None)
     cal_u = calib[idx]
@@ -202,13 +256,16 @@ def fit_parameters(table, cov: np.ndarray, fcfg, std, fiducial, eta: Optional[Et
     if eta is not None:
         mb, x1, c = (eta.table[k].to_numpy(float)[idx] for k in ("mb", "x1", "c"))
         off = eta.table["mu_offset"].to_numpy(float)[idx]
-        cov_of = _fast_combiner({k: v[np.ix_(idx, idx)] for k, v in eta.blocks.items()})
+        sub = {k: v[np.ix_(idx, idx)] for k, v in eta.blocks.items()}
+        if dC is not None:
+            sub["v0"] = sub["v0"] + dC[np.ix_(idx, idx)]
+        cov_of = _fast_combiner(sub)
         base_of = lambda a, b: mb - std.M + a * x1 - b * c + off
     else:
         # given distances; with m_b_corr (Pantheon+) the trial M is applied to it directly
         mu = (table["mb_corr"].to_numpy(float) - std.M if "mb_corr" in table.columns
               else table["mu"].to_numpy(float))[idx]
-        Cf = cov[np.ix_(idx, idx)]
+        Cf = (cov if dC is None else cov + dC)[np.ix_(idx, idx)]
         cov_of = lambda a, b: Cf
         base_of = lambda a, b: mu
     cache = {}

@@ -71,6 +71,8 @@ def cmd_build(args) -> int:
     cfg = _cfg(args)
     if getattr(args, "no_fit", False):
         cfg.fit.enabled = False
+    if getattr(args, "keep_alpha_beta", False):
+        cfg.fit.use_fitted_alpha_beta = False
     if getattr(args, "m_prior", None):
         cfg.fit.M_prior = list(args.m_prior)
     if args.wcdm:
@@ -102,6 +104,10 @@ def cmd_build(args) -> int:
         print(pf.table().to_string(index=False, float_format=lambda x: f"{x:.5g}"))
         for n in pf.notes:
             print(f"  {n}")
+    if res.alpha_beta:
+        ab = res.alpha_beta
+        print(f"\nDistances and matrix use alpha = {ab['alpha']:.4f}, beta = {ab['beta']:.4f} (from the "
+              + ("fit)" if ab["source"] == "fitted" else "settings)"))
     print(f"\nwrote {len(files)} products to {Path(args.output).resolve()}")
     for k, p in files.items():
         print(f"  {k:>14}: {Path(p).name}")
@@ -238,6 +244,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--wcdm", action="store_true", help="sanity fit with flat wCDM instead of LCDM")
     s.add_argument("--no-report", action="store_true"); s.add_argument("--no-figures", action="store_true")
     s.add_argument("--no-fit", action="store_true", help="skip the parameter fit (H0, Omega_m, alpha, beta, M)")
+    s.add_argument("--keep-alpha-beta", action="store_true",
+                   help="build the distances and matrix with alpha, beta from the settings, not the fitted ones")
     s.add_argument("--M-prior", nargs=2, type=float, metavar=("MEAN", "SIGMA"), dest="m_prior",
                    help="prior on M to measure H0 without calibrators, e.g. -19.253 0.027 (SH0ES)")
     s.set_defaults(func=cmd_build)

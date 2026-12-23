@@ -1,7 +1,8 @@
-"""End-to-end orchestration: inputs -> (light-curve fits) -> cuts -> covariance
--> validation -> (merge) -> (cosmology check) -> exports + provenance."""
+"""End-to-end orchestration: inputs -> (light-curve fits) -> cuts -> covariance of (mB, x1, c)
+-> fit of alpha, beta and cosmology -> distances and their covariance -> validation -> (merge) -> (cosmology check) -> exports + provenance."""
 from __future__ import annotations
 
+import copy
 import datetime as _dt
 import hashlib
 import platform
@@ -48,6 +49,7 @@ class RunResult:
     scatter_fit: Optional[object] = None                        # ScatterFit when sigma_int: fit
     eta_cov: Optional[object] = None                            # EtaCovariance: the matrix before alpha, beta (levels A, B)
     param_fit: Optional[object] = None                          # ParameterFitResult: H0, Omega_m, w, alpha, beta, M
+    alpha_beta: Dict = field(default_factory=dict)              # α, β of the final μ and matrix: {alpha, beta, source}
     wall_seconds: Optional[float] = None                        # total wall time incl. export (set by the app)
 
     @property
@@ -123,7 +125,8 @@ def _attach_metadata(lcs: List[LightCurve], meta: pd.DataFrame) -> int:
         row = m.loc[key]
         if isinstance(row, pd.DataFrame):
             row = row.iloc[0]
-        for col in ("z", "zhel", "zerr", "vpec_err", "mwebv", "ra", "dec", "survey", "host_logmass", "host_logmass_err"):
+        for col in ("z", "zhel", "zerr", "vpec_err", "mwebv", "ra", "dec", "survey", "host_logmass", "host_logmass_err",
+                    "is_calibrator", "calibrator_mu", "calibrator_mu_err"):
             if col in row.index and col not in lc.meta and pd.notna(row[col]):
                 lc.meta[col] = row[col]
         n += 1
@@ -326,7 +329,57 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
                 cov = _replace_total(cov, supplied_total, cfg)
     say(f"validation: {cov.validation.summary()}", 0.85)
 
-    # 7 --------------------------------------------------------------- merge
+    # 7 ----------- (mB, x1, c) covariance -> fit of alpha, beta, H0, ... -> final mu and matrix
+    # Order: the covariance of the measured mB, x1, c comes first; it is used to fit alpha and beta;
+    # only then are the distances and their covariance final.  The first build above supplies the terms.
+    etac = pfit = None
+    std0 = cfg.standardization
+    cfg_used = cfg                      # the settings the final matrix is built with
+    ab = {"alpha": float(std0.alpha), "beta": float(std0.beta), "source": "settings"}
+    if level is DataLevel.SALT and supplied_total is None:
+        from .etacov import build_eta_covariance
+        with timer.stage("(mB, x1, c) covariance"):
+            etac = build_eta_covariance(cov, cfg, eta_cov=eta)
+        say(f"(mB, x1, c) covariance blocks: reproduce the distance covariance to {etac.max_rel_diff:.1e} (relative)")
+        for nt in etac.notes:
+            say(nt)
+    if cfg.fit.enabled and cov.validation.cholesky_ok and cov.n >= 3:
+        from .paramfit import fit_parameters, redshift_terms
+        try:
+            say("fitting the parameters with the covariance matrix", 0.86)
+            with timer.stage("parameter fit"):
+                pfit = fit_parameters(cov.table, cov.cov, cfg.fit, cfg.standardization, cfg.fiducial,
+                                      eta=etac, model=cosmo_model if cosmo_model in ("LCDM", "wCDM") else None,
+                                      redshift_cov=None if supplied_total is not None else redshift_terms(cov),
+                                      total_supplied=supplied_total is not None)
+            say(f"parameter fit: {pfit.summary()}", 0.88)
+            for nt in pfit.notes:
+                say(f"  {nt}")
+        except Exception as e:  # report, never fail the matrix build
+            say(f"parameter fit failed: {type(e).__name__}: {e}")
+    if cfg.fit.use_fitted_alpha_beta and etac is not None and pfit is not None:
+        why = _why_not_usable(pfit)
+        if why:
+            say(f"distances and matrix keep α = {std0.alpha:g}, β = {std0.beta:g} from the settings: {why}")
+        else:
+            c2 = copy.deepcopy(_cfg_used if scatter is not None else cfg)     # a fitted σ_int is kept
+            c2.standardization.alpha = pfit.params["alpha"]
+            c2.standardization.beta = pfit.params["beta"]
+            with timer.stage("rebuild with fitted α, β"):
+                cov2 = build(c2)
+                eta2 = build_eta_covariance(cov2, c2, eta_cov=eta)
+            if cov2.validation.passed or not cov.validation.passed:
+                if scatter is not None:
+                    cov2.notes.append(scatter.summary())
+                cov, etac, cfg_used = cov2, eta2, c2
+                ab = {"alpha": pfit.params["alpha"], "beta": pfit.params["beta"], "source": "fitted"}
+                say(f"distances and matrix rebuilt with the fitted α = {ab['alpha']:.4f}, β = {ab['beta']:.4f} "
+                    f"(settings: {std0.alpha:g}, {std0.beta:g})", 0.9)
+                say(f"validation: {cov.validation.summary()}")
+            else:
+                say("the matrix rebuilt with the fitted α, β did not pass validation: α, β from the settings are kept")
+
+    # 8 --------------------------------------------------------------- merge
     merged = None
     _t_merge = timer.stage("merge") if base else None
     if _t_merge:
@@ -337,13 +390,13 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
         files += [Path(p) for p in base]
         if not bt or not bm:
             raise PipelineError("merge needs a base table and a base covariance matrix")
-        merged = merge(bt[0].df, bm[0].matrix, cov, cfg, base_label=Path(bt[0].source).stem)
+        merged = merge(bt[0].df, bm[0].matrix, cov, cfg_used, base_label=Path(bt[0].source).stem)
         say(f"merged with base sample: {merged.n_base} + {merged.n_new} SNe; "
             f"cross terms from {merged.cross_terms or 'none'}", 0.9)
     if _t_merge:
         _t_merge.__exit__(None, None, None)
 
-    # 8 ----------------------------------------------------------- cosmology
+    # 9 ----------------------------------------------------------- cosmology
     cosmo = None
     if fit_cosmo and cov.validation.cholesky_ok and cov.n >= 5:
         t = cov.table
@@ -363,28 +416,6 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
         except Exception as e:  # never fail a run because of the sanity fit
             say(f"cosmology check skipped: {e}")
 
-    # 9 ------------------------------------------- (mB, x1, c) blocks and parameter fit
-    etac = None
-    if level is DataLevel.SALT and supplied_total is None:
-        from .etacov import build_eta_covariance
-        with timer.stage("(mB, x1, c) covariance"):
-            etac = build_eta_covariance(cov, cfg, eta_cov=eta)
-        say(f"(mB, x1, c) covariance blocks: reproduce the distance covariance to {etac.max_rel_diff:.1e} (relative)")
-        for nt in etac.notes:
-            say(nt)
-    pfit = None
-    if cfg.fit.enabled and cov.validation.cholesky_ok and cov.n >= 3:
-        from .paramfit import fit_parameters
-        try:
-            with timer.stage("parameter fit"):
-                pfit = fit_parameters(cov.table, cov.cov, cfg.fit, cfg.standardization, cfg.fiducial,
-                                      eta=etac, model=cosmo_model if cosmo_model in ("LCDM", "wCDM") else None)
-            say(f"parameter fit: {pfit.summary()}", 0.97)
-            for nt in pfit.notes:
-                say(f"  {nt}")
-        except Exception as e:  # report, never fail the matrix build
-            say(f"parameter fit failed: {type(e).__name__}: {e}")
-
     with timer.stage("provenance"):
         hashes = [{"file": p.name, "bytes": p.stat().st_size, "sha256": _sha256(p)} for p in files if p.exists()]
     prov = {
@@ -402,10 +433,22 @@ def run(inputs: Sequence[Union[str, Path, Loaded]], config: Optional[Config] = N
         prov["fitted_sigma_int"] = {"per_sample": {k: round(v, 5) for k, v in scatter.values.items()},
                                     "default": round(scatter.default, 5)}
     say(f"built in {timer.summary()}", 1.0)
+    if level is DataLevel.SALT:
+        prov["alpha_beta_used"] = ab
     if pfit is not None:
         prov["parameter_fit"] = pfit.to_dict()
     return RunResult(cfg, [str(p) for p in files], level, cov, removed, lc_fits, lc_fail, merged, cosmo, prov, log,
-                     timings=dict(timer.stages), scatter_fit=scatter, eta_cov=etac, param_fit=pfit)
+                     timings=dict(timer.stages), scatter_fit=scatter, eta_cov=etac, param_fit=pfit,
+                     alpha_beta=ab if level is DataLevel.SALT else {})
+
+
+def _why_not_usable(pf) -> str:
+    """Empty when the fitted alpha and beta can be used for the distances, else the reason."""
+    if not all(k in pf.params and k not in pf.fixed for k in ("alpha", "beta")):
+        return "they were not fitted"
+    if not pf.success or not all(np.isfinite(pf.errors.get(k, np.nan)) and pf.errors[k] > 0 for k in ("alpha", "beta")):
+        return "the fit did not converge"
+    return ""
 
 
 def _replace_total(cov: CovarianceResult, M: np.ndarray, cfg: Config) -> CovarianceResult:

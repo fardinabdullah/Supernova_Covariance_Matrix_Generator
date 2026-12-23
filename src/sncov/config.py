@@ -113,6 +113,8 @@ class ParameterFit:
     enabled: bool = True
     model: str = "LCDM"                     # LCDM | wCDM
     fit_alpha_beta: Union[str, bool] = "auto"   # auto: yes for levels A and B (needs m_B, x1, c)
+    # build the exported distances and matrix with the fitted alpha, beta (false: keep standardization.alpha, beta)
+    use_fitted_alpha_beta: bool = True
     # How H0 is measured.  Supernovae fix only M + 5 log10(H0), so H0 needs either SNe with an
     # independent distance (calibrators, e.g. Cepheid hosts: columns IS_CALIBRATOR + CEPH_DIST)
     # or a prior on M.  auto: calibrators if the data have them, else the M prior if given, else none.

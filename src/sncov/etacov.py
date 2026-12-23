@@ -65,11 +65,21 @@ class EtaCovariance:
         return (t["mb"].to_numpy(float) - M + alpha * t["x1"].to_numpy(float)
                 - beta * t["c"].to_numpy(float) + t["mu_offset"].to_numpy(float))
 
+    def correlation(self, index=None) -> np.ndarray:
+        """Correlation matrix of (mB, x1, c) for the chosen SNe (3k x 3k): first all mB, then all x1, then all c."""
+        i = np.arange(self.n) if index is None else np.asarray(index)
+        g = {k: self.blocks.get(k, np.zeros((self.n, self.n)))[np.ix_(i, i)] for k in AB_KEYS}
+        C = np.block([[g["v0"], g["v0a"], g["v0b"]], [g["v0a"].T, g["va"], g["vab"]],
+                      [g["v0b"].T, g["vab"].T, g["vb"]]])
+        s = np.sqrt(np.clip(np.diag(C), 0, None))
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return np.nan_to_num(C / np.outer(s, s))
+
     def save(self, path) -> Path:
         """One .npz with the six blocks, the light-curve parameters and the names."""
         path = Path(path)
         t = self.table
-        extra = {c: t[c].to_numpy(float) for c in ("zhel", "is_calibrator", "calibrator_mu") if c in t.columns}
+        extra = {c: t[c].to_numpy(float) for c in ("zhel", "is_calibrator", "calibrator_mu", "calibrator_mu_err") if c in t.columns}
         np.savez_compressed(path, **self.blocks, names=np.array(t["name"].astype(str).tolist(), dtype="U"),
                             z=t["z"].to_numpy(float), mb=t["mb"].to_numpy(float), x1=t["x1"].to_numpy(float),
                             c=t["c"].to_numpy(float), mu_offset=t["mu_offset"].to_numpy(float),
@@ -81,7 +91,7 @@ class EtaCovariance:
         with np.load(path, allow_pickle=False) as d:
             blocks = {k: d[k] for k in AB_KEYS if k in d}
             cols = {k: d[k] for k in ("names", "z", "zhel", "mb", "x1", "c", "mu_offset", "is_calibrator",
-                                      "calibrator_mu") if k in d}
+                                      "calibrator_mu", "calibrator_mu_err") if k in d}
             a, b, M = (float(x) for x in d["built_with"])
         t = pd.DataFrame(cols).rename(columns={"names": "name"})
         return cls(blocks, t, a, b, M)
@@ -183,4 +193,6 @@ def build_eta_covariance(cov, cfg, eta_cov: Optional[np.ndarray] = None) -> EtaC
     if flag is not None:
         t["is_calibrator"] = flag.astype(float)
         t["calibrator_mu"] = dist
+        if "calibrator_mu_err" in df.columns:
+            t["calibrator_mu_err"] = pd.to_numeric(df["calibrator_mu_err"], errors="coerce").to_numpy(float)
     return EtaCovariance(V, t, std.alpha, std.beta, std.M, dropped, rel, notes)

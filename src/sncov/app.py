@@ -118,7 +118,8 @@ def sidebar_config() -> Config:
     s, u = cfg.standardization, cfg.uncertainties
 
     with st.sidebar.expander("Standardisation (Tripp relation)", expanded=True):
-        st.caption("μ = m_B − M + α·x1 − β·c + δ_host − δ_bias")
+        st.caption("μ = m_B − M + α·x1 − β·c + δ_host − δ_bias. α and β are starting values: with 20 or more "
+                   "supernovae (levels A, B) they are fitted from the data.")
         s.alpha = st.number_input("α (stretch)", value=float(s.alpha), step=0.005, format="%.4f")
         s.beta = st.number_input("β (colour)", value=float(s.beta), step=0.05, format="%.4f")
         s.M = st.number_input("M (absolute magnitude)", value=float(s.M), step=0.01, format="%.4f")
@@ -174,6 +175,10 @@ def sidebar_config() -> Config:
                                 help="Fits α and β (levels A and B), M, H0, Ωm and, for wCDM, w, using the "
                                      "covariance matrix rebuilt for every trial α, β.")
         f.fit_alpha_beta = "auto" if st.checkbox("fit α and β (levels A, B)", value=f.fit_alpha_beta != False) else False  # noqa: E712
+        f.use_fitted_alpha_beta = st.checkbox(
+            "build the final μ and matrix with the fitted α, β", value=f.use_fitted_alpha_beta,
+            help="On: the data decide α and β. Off: the exported distances and matrix keep the α and β "
+                 "entered under Standardisation.")
         methods = ["auto", "calibrators", "M_prior", "none"]
         f.H0 = st.selectbox("how H0 is measured", methods, index=methods.index(f.H0) if f.H0 in methods else 0,
                             help="Supernovae fix only M + 5 log10 H0. H0 needs calibrator SNe with independent "
@@ -401,7 +406,14 @@ def show_results(res):
 
     order = np.argsort(t["z"].to_numpy())
     # Full-width sections (stacked) so nothing is squeezed on laptops/projectors.
-    st.subheader("Covariance matrix")
+    # In the order of the analysis: (mB, x1, c) covariance -> fitted parameters -> covariance of mu.
+    show_eta_covariance(res, order)
+    show_parameter_fit(res)
+    st.subheader("Covariance matrix of the distance moduli μ")
+    ab = getattr(res, "alpha_beta", None)
+    if ab:
+        st.caption(f"Calculated from the (m_B, x1, c) covariance with α = {ab['alpha']:.4f}, β = {ab['beta']:.4f} "
+                   + ("(fitted from these data)." if ab["source"] == "fitted" else "(from the settings, not fitted)."))
     options = ["total", "statistical", "systematic"] + [f"stat: {k}" for k in cov.stat_components] + \
         [f"sys: {s.name}" for s in cov.systematics if s.applied and s.matrix is not None]
     c1, c2 = st.columns([2, 1])
@@ -459,7 +471,6 @@ def show_results(res):
     fig.update_xaxes(type="log", title="redshift z")
     fig.update_yaxes(title="distance modulus μ [mag]")
     _chart(fig, "Distance modulus against redshift, coloured by survey", 520)
-    show_parameter_fit(res)
     show_consistency(res)
     show_window(res)
 
@@ -507,6 +518,33 @@ def _matrix_options(cov):
     return opts
 
 
+def show_eta_covariance(res, order):
+    """The covariance of the measured light-curve parameters: the input of the alpha, beta fit."""
+    e = getattr(res, "eta_cov", None)
+    if e is None:
+        return
+    st.subheader("Covariance of m_B, x1 and c")
+    st.caption("The first matrix: errors of the light-curve parameters and how they are linked. It does not depend "
+               "on α and β; it is used to fit them. The m_B part also holds the terms that act on brightness "
+               "directly (intrinsic scatter, lensing, velocities).")
+    k = min(e.n, 30)               # few enough to see every supernova's cells
+    pick = order[np.unique(np.linspace(0, e.n - 1, k).round().astype(int))]
+    names = e.table["name"].astype(str).to_numpy()
+    lab = [f"{q} · {j} · {names[i]}" for q in ("m_B", "x1", "c") for j, i in enumerate(pick)]
+    fig = go.Figure(go.Heatmap(z=e.correlation(pick), x=lab, y=lab, colorscale=DIV, zmin=-1, zmax=1,
+                               colorbar=dict(title="ρ"), hovertemplate="%{y} × %{x}<br>ρ = %{z:.3f}<extra></extra>"))
+    m = len(pick)
+    ticks = dict(tickmode="array", tickvals=[lab[m // 2 + b * m] for b in range(3)], ticktext=["m_B", "x1", "c"])
+    fig.update_yaxes(type="category", autorange="reversed", scaleanchor="x", scaleratio=1, constrain="domain",
+                     constraintoward="top", **ticks)
+    fig.update_xaxes(type="category", constrain="domain", constraintoward="left", **ticks)
+    for b in (1, 2):
+        fig.add_hline(y=b * m - 0.5, line=dict(color="#52514e", width=1))
+        fig.add_vline(x=b * m - 0.5, line=dict(color="#52514e", width=1))
+    _chart(fig, "Correlation of m_B, x1 and c — each block sorted by redshift", 560,
+           f"{m} of {e.n} supernovae shown; covariance_mB_x1_c.npz holds all of them" if m < e.n else "")
+
+
 def show_parameter_fit(res):
     """The fitted parameters: H0, Omega_m (w), alpha, beta, M, each with its error."""
     pf = getattr(res, "param_fit", None)
@@ -516,12 +554,13 @@ def show_parameter_fit(res):
         return
     show = [(k, lab) for k, lab in (("H0", "H0 [km/s/Mpc]"), ("Om0", "Ωm"), ("w0", "w"), ("alpha", "α"),
                                     ("beta", "β"), ("M", "M")) if k in pf.params]
-    cols = st.columns(len(show))
-    for c, (k, lab) in zip(cols, show):
-        v = pf.params[k]
+    html = ""
+    for k, lab in show:                       # same tiles as the summary (st.metric cuts long values off)
         fmt = "{:.2f}" if k == "H0" else "{:.3f}"
-        c.metric(lab, fmt.format(v), "held fixed" if k in pf.fixed else f"± {fmt.format(pf.errors.get(k, float('nan')))}",
-                 delta_color="off")
+        err = "held fixed" if k in pf.fixed else f"± {fmt.format(pf.errors.get(k, float('nan')))}"
+        html += (f"<div class='sncov-tile'><div class='l'>{lab}</div><div class='v'>{fmt.format(pf.params[k])}</div>"
+                 f"<div class='s' style='font-size:15px'>{err}</div></div>")
+    st.markdown(f"<div class='sncov-tiles'>{html}</div>", unsafe_allow_html=True)
     if pf.h0_method == "calibrators":
         how = (f"H0 is measured from {pf.n_calibrators} calibrator supernovae with independent "
                "(e.g. Cepheid) distances.")

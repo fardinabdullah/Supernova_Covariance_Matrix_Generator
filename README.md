@@ -122,6 +122,8 @@ Fits run in parallel on all cores but one (`n_jobs`), and m_B is reported on the
 - **Parameter fit: H₀, Ωm, w, α, β, M** with the covariance matrix. α and β are fitted together with the
   cosmology (JLA method): the matrix is kept as six (m_B, x1, c) blocks and rebuilt for every trial α, β.
   H₀ is measured from calibrator supernovae (Cepheid distances, `IS_CALIBRATOR` + `CEPH_DIST`) or a prior on M.
+  The exported distances and matrix are then built with the **fitted** α and β, not with assumed values.
+  Blind test from raw light curves (`demo/E_H0_from_raw_lightcurves.csv`, true H₀ = 73): 73.7 ± 1.1.
   On Pantheon+SH0ES it gives H₀ = 73.5 ± 1.0, Ωm = 0.332 ± 0.018 (published 73.6 ± 1.1, 0.334 ± 0.018); on JLA
   α = 0.141, β = 3.10, Ωm = 0.294 (published 0.141, 3.101, 0.295).
 - **Consistency check**: a flat ΛCDM or wCDM fit with the full matrix. This tests the matrix, not the
@@ -149,7 +151,7 @@ systematics:
 
 ## Validation of the tool itself
 
-`pytest` runs 86 tests, including:
+`pytest` runs 92 tests, including:
 - column mapping for real catalogue layouts (Pantheon+, JLA, DES), every reader;
 - analytic checks (distance modulus vs. astropy, dμ/dz vs. numerical derivative, the
   Tripp-relation variance vs. the explicit formula, JLA-style 3N propagation, x0→mB Jacobian);

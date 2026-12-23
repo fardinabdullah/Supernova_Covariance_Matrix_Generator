@@ -583,12 +583,15 @@ def build(out: Path):
                       "= 0.00769 → σμ = 0.088 mag.",
                       "α = 0.15, β = 3.0: σμ² = 0.00090 + 0.00090 + 0.00563 = 0.00743 → σμ = 0.086 mag.",
                       "Same data, different α, β → a different matrix. That is why the fit rebuilds it each time."])
+    b.p("**The order of the analysis:** light curves → m_B, x1, c and their covariance → α and β → the distances "
+        "μ and their covariance → H0, Ωm, w. The final matrix uses the fitted α and β; the values in the settings "
+        "are only a starting point.")
     b.h2("Why H0 needs calibrators")
     b.p("Supernovae give **relative** distances: a brighter M and a smaller H0 look exactly the same. Only "
         "M + 5·log₁₀ H0 is measured. To separate them, some supernovae must be in galaxies whose distance is "
         "known in another way (Cepheid stars): the **calibrators**. They fix M; then the far supernovae give H0.")
     b.table([["How H0 is measured", "What the data need", "Result"],
-             ["calibrators", "columns IS_CALIBRATOR and CEPH_DIST", "H0 measured (Pantheon+SH0ES: 73.5 ± 1.0)"],
+             ["calibrators", "columns IS_CALIBRATOR, CEPH_DIST, CEPH_DIST_ERR", "H0 measured (Pantheon+SH0ES: 73.5 ± 1.0)"],
              ["prior on M", "a value such as M = −19.253 ± 0.027", "H0 measured, σ ≈ 1 km/s/Mpc"],
              ["neither", "—", "H0 held at 70; M given for H0 = 70"]], [2.6, 3.6, 3.6])
     b.h2("The fit")
@@ -598,6 +601,7 @@ def build(out: Path):
     b.table([["Data", "sncov", "Published"],
              ["Pantheon+SH0ES (77 calibrators)", "H0 = 73.53 ± 1.0, Ωm = 0.332 ± 0.018", "73.6 ± 1.1, 0.334 ± 0.018"],
              ["JLA (740 SNe)", "α 0.141, β 3.10, Ωm 0.294 ± 0.034", "α 0.141, β 3.101, Ωm 0.295 ± 0.034"],
+             ["Blind test: 140 raw light curves, 30 calibrators", "H0 = 73.7 ± 1.1", "truth 73"],
              ["160 raw light curves (simulated, H0 = 70)", "H0 = 70.3 ± 1.2 (with M prior)", "truth 70"]],
             [3.4, 3.6, 3.0], size=9)
     b.box("say", ["'From the survey's raw light curves the tool fits m_B, x1 and c, builds their covariance, and "

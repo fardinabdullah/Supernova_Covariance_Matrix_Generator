@@ -120,6 +120,7 @@ def test_pantheon_plus_end_to_end():
     # rebuilt from SALT parameters: light-curve term equals Pantheon's own
     cfg = Config(); cfg.prefer_level = "B"; cfg.cuts.z_min = 0.01
     cfg.cuts.fitprob_min = 0.0; cfg.cuts.t0_err_max = 1e9
+    cfg.fit.use_fitted_alpha_beta = False           # Pantheon+'s errors were computed with its own alpha, beta
     res = sncov.run([PANTHEON / "Pantheon+SH0ES.dat"], cfg)
     raw = pd.read_csv(PANTHEON / "Pantheon+SH0ES.dat", sep=r"\s+")
     raw = raw[raw.zHD > 0.01]

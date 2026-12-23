@@ -54,6 +54,7 @@ def tool_calculation() -> np.ndarray:
     cfg = Config.from_yaml(DATA / "union3_config.yaml")
     cfg.standardization.alpha, cfg.standardization.beta = ALPHA, BETA
     cfg.standardization.sigma_int = SIGMA_INT
+    cfg.fit.enabled = False                                   # compare at the given alpha, beta
     return sncov.run([str(DATA / "union3_salt.csv")], cfg).covariance.cov
 
 

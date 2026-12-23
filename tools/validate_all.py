@@ -116,6 +116,12 @@ def main():
 
     import sncov
     from sncov.config import Config
+
+    def run_at_settings(files, cfg=None, **kw):
+        """A run with alpha, beta exactly as configured: the formulas and published matrices need fixed values."""
+        c = copy.deepcopy(cfg) if cfg is not None else Config()
+        c.fit.enabled = False
+        return sncov.run(files, c, **kw)
     from sncov.readers import LoadedMatrix, load
     from sncov.simulate import simulate_distance_table, simulate_lightcurves, simulate_salt_sample
     tmp = Path(tempfile.mkdtemp(prefix="sncov_validation_"))
@@ -141,7 +147,7 @@ def main():
     def _():
         J, V = DATA / "B_salt_parameters/JLA", DATA / "covariance_components_JLA"
         need(J, V)
-        r = sncov.run([str(J / "jla_lcparams.txt"), str(J / "jla_C_mu_systematic.npy")], Config.from_yaml(J / "jla_config.yaml"))
+        r = run_at_settings([str(J / "jla_lcparams.txt"), str(J / "jla_C_mu_systematic.npy")], Config.from_yaml(J / "jla_config.yaml"))
         t = pd.read_csv(J / "jla_lcparams.txt", sep=r"\s+")
         n = len(t)
 
@@ -174,13 +180,21 @@ def main():
         return ok, (f"H0 {p['H0']:.2f} ± {e['H0']:.2f} from {f.n_calibrators} Cepheid-calibrated SNe, "
                     f"Ωm {p['Om0']:.3f} ± {e['Om0']:.3f}")
 
+    @check(S1, "H0 from raw light curves alone (blind test, level A)", "simulated with H0 73, α 0.165, β 2.90: none is a default of the tool")
+    def _():
+        r = sncov.run([str(ROOT / "demo/E_H0_from_raw_lightcurves.csv")], Config(), fit_cosmo=False)
+        p, e = r.param_fit.params, r.param_fit.errors
+        ok = abs(p["H0"] - 73) < 2.5 * e["H0"] and abs(p["alpha"] - .165) < 2.5 * e["alpha"] and abs(p["beta"] - 2.9) < 2.5 * e["beta"]
+        return ok and r.alpha_beta["source"] == "fitted", (f"H0 {p['H0']:.1f} ± {e['H0']:.1f}, α {p['alpha']:.3f} ± {e['alpha']:.3f}, "
+                                                          f"β {p['beta']:.2f} ± {e['beta']:.2f}; 140 light curves, 30 calibrators")
+
     pp = {}
 
     @check(S1, "Pantheon+: full matrix", "the published STAT+SYS matrix")
     def _():
         P, D = DATA / "C_distances/PantheonPlus", DATA / "covariance_components_PantheonPlus"
         need(P, D / "pantheon_published_systematics.yaml")
-        r = sncov.run([str(P / "Pantheon+SH0ES.dat")], Config.from_yaml(D / "pantheon_published_systematics.yaml"))
+        r = run_at_settings([str(P / "Pantheon+SH0ES.dat")], Config.from_yaml(D / "pantheon_published_systematics.yaml"))
         raw = load(P / "Pantheon+SH0ES.dat", prefer="B")[0].df
         T = load(P / "Pantheon+SH0ES_STAT+SYS.cov")[0].matrix
         key = lambda t: [f"{n}|{s}|{z:.5f}" for n, s, z in zip(t["name"].astype(str), t["survey"].astype(str), t["z"])]
@@ -226,7 +240,7 @@ def main():
                 ("Union3", [BB/"Union3_pickle/converted/union3_salt.csv"], BB/"Union3_pickle/converted/union3_config.yaml", .356, .027)]
         rows, ok = [], True
         for n, f, c, om0, s0 in sets:
-            r = sncov.run([str(x) for x in f], Config.from_yaml(c), fit_cosmo=False)
+            r = run_at_settings([str(x) for x in f], Config.from_yaml(c), fit_cosmo=False)
             d = tmp / n
             r.export_data(d)
             v = np.loadtxt(d / "covariance_total.cov")
@@ -251,7 +265,7 @@ def main():
             cfg = Config()
             cfg.cuts.enabled = False
             cfg.systematics = [{"name": "calibration", "type": "calibration", "sigma": sig_cal, "per_survey": True}]
-            cv = sncov.run([str(p)], cfg, fit_cosmo=False).covariance
+            cv = run_at_settings([str(p)], cfg, fit_cosmo=False).covariance
             t = cv.table
             for C, out in ((cv.cov, full), (cv.cov_stat, stat)):
                 om, s, x2 = fit_om(t.z.to_numpy(), t.mu.to_numpy(), C, t.zhel.to_numpy())
@@ -276,7 +290,7 @@ def main():
     fdir.mkdir()
     ref_csv = fdir / "ref.csv"
     df.to_csv(ref_csv, index=False)
-    ref = sncov.run([str(ref_csv)], Config(), fit_cosmo=False).covariance
+    ref = run_at_settings([str(ref_csv)], Config(), fit_cosmo=False).covariance
 
     def writers():
         from astropy.table import Table
@@ -307,7 +321,7 @@ def main():
         @check(S2, f"Format: {label}", "the matrix built from the CSV file")
         def _(fn=fn, w=w):
             w(fdir / fn)
-            c = sncov.run([str(fdir / fn)], Config(), fit_cosmo=False).covariance
+            c = run_at_settings([str(fdir / fn)], Config(), fit_cosmo=False).covariance
             same = c.names == ref.names
             return same and close(c.cov, ref.cov, 1e-9), f"{c.n} supernovae, {maxdiff(c.cov, ref.cov)} mag²"
 
@@ -318,7 +332,7 @@ def main():
         t[["name", "z", "mu", "sigma_mu"]].to_csv(p, sep="\t", header=False, index=False)
         cfg = Config()
         cfg.systematics, cfg.duplicates.enabled = [], False
-        c = sncov.run([str(p)], cfg, fit_cosmo=False)
+        c = run_at_settings([str(p)], cfg, fit_cosmo=False)
         return c.level.value == "C" and close(np.sqrt(np.diag(c.covariance.cov)), t.sigma_mu, 1e-9) and close(c.covariance.table.mu, t.mu, 1e-9), \
             f"recognised as level {c.level.value}, {c.covariance.n} supernovae, errors identical"
 
@@ -342,13 +356,13 @@ def main():
         p = fdir / "unknown.csv"
         df.rename(columns=ren).to_csv(p, index=False)
         try:
-            sncov.run([str(p)], Config())
+            run_at_settings([str(p)], Config())
             return False, "accepted without a mapping"
         except sncov.pipeline.PipelineError:
             pass
         cfg = Config()
         cfg.columns = {canon: ren[src] for src, canon in mp.items()}
-        c = sncov.run([str(p)], cfg, fit_cosmo=False).covariance
+        c = run_at_settings([str(p)], cfg, fit_cosmo=False).covariance
         return close(c.cov, ref.cov, 1e-12), f"refused without a mapping; with it: {maxdiff(c.cov, ref.cov)} mag²"
 
     @check(S2, "Unusable files are refused with a message", "an error, not a wrong matrix")
@@ -359,7 +373,7 @@ def main():
         out = []
         for f in ("x.png", "no_redshift.csv", "empty.csv"):
             try:
-                sncov.run([str(fdir / f)], Config())
+                run_at_settings([str(fdir / f)], Config())
                 out.append(f"{f} ACCEPTED")
             except Exception as e:
                 out.append(f"{f}: {type(e).__name__}")
@@ -375,7 +389,7 @@ def main():
         lc.to_csv(p, index=False)
         cfg = Config()
         cfg.cuts.enabled = False
-        r = sncov.run([str(p)], cfg, fit_cosmo=False)
+        r = run_at_settings([str(p)], cfg, fit_cosmo=False)
         t = r.covariance.table.set_index("name")
         tr = lc.groupby("name")[["mb_true", "x1_true", "c_true"]].first().loc[t.index]
         out, ok = [], True
@@ -388,7 +402,7 @@ def main():
 
     @check(S3, "SNANA files in a ZIP give the same fits as the CSV (demo files)", "the fits of the CSV version")
     def _():
-        a, b = (sncov.run([str(DEMO / f)], Config(), fit_cosmo=False).covariance.table.set_index("name")[["mb", "x1", "c"]]
+        a, b = (run_at_settings([str(DEMO / f)], Config(), fit_cosmo=False).covariance.table.set_index("name")[["mb", "x1", "c"]]
                 for f in ("A_raw_lightcurves.csv", "A_raw_lightcurves_SNANA.zip"))
         d = (a - b.loc[a.index]).abs().max()
         return len(a) == len(b) == 8 and d.mb < .005 and d.x1 < .03 and d.c < .005, f"8 supernovae, largest difference m_B {d.mb:.4f}, x1 {d.x1:.4f}, c {d.c:.4f}"
@@ -402,8 +416,8 @@ def main():
         lc.groupby("name").z.first().reset_index().to_csv(tmp / "meta.csv", index=False)
         cfg = Config()
         cfg.cuts.enabled = False
-        a = sncov.run([str(tmp / "withz.csv")], cfg, fit_cosmo=False).covariance
-        b = sncov.run([str(tmp / "noz.csv")], cfg, metadata=[str(tmp / "meta.csv")], fit_cosmo=False).covariance
+        a = run_at_settings([str(tmp / "withz.csv")], cfg, fit_cosmo=False).covariance
+        b = run_at_settings([str(tmp / "noz.csv")], cfg, metadata=[str(tmp / "meta.csv")], fit_cosmo=False).covariance
         return close(a.cov, b.cov, 1e-9), f"3 supernovae, {maxdiff(a.cov, b.cov)} mag²"
 
     @check(S3, "Real CfA3 light curves: fitted brightness and colour", "Pantheon+'s published fits of the same supernovae")
@@ -413,7 +427,7 @@ def main():
         F = DATA / "A_raw_lightcurves/PantheonPlus_CfA3"
         P = DATA / "C_distances/PantheonPlus/Pantheon+SH0ES.dat"
         need(F, P)
-        r = sncov.run([str(F / "CfA3_DJ20_lightcurves.zip")], Config.from_yaml(F / "cfa3_config.yaml"))
+        r = run_at_settings([str(F / "CfA3_DJ20_lightcurves.zip")], Config.from_yaml(F / "cfa3_config.yaml"))
         t = r.covariance.table.copy()
         pub = pd.read_csv(P, sep=r"\s+")
         pub = pub[pub.IDSURVEY.isin([63, 64])].copy()
@@ -431,7 +445,7 @@ def main():
     S4 = "4. Statistical errors: each term against its formula"
     base = Config()
     base.cuts.enabled = False
-    r4 = sncov.run([str(ref_csv)], base, fit_cosmo=False)
+    r4 = run_at_settings([str(ref_csv)], base, fit_cosmo=False)
     c4, t4 = r4.covariance, r4.covariance.table
     z = df.zHD.to_numpy()
     dz = dmudz(z)
@@ -463,7 +477,7 @@ def main():
         d = df.copy()
         d.CID = [f"{n}_{i}" for i, n in enumerate(d.CID)]
         d.to_csv(tmp / "pos.csv", index=False)
-        cp = sncov.run([str(tmp / "pos.csv")], base, fit_cosmo=False).covariance.stat_components["duplicates"]
+        cp = run_at_settings([str(tmp / "pos.csv")], base, fit_cosmo=False).covariance.stat_components["duplicates"]
         return close(c4.stat_components["duplicates"], E, 1e-6) and close(cp, E, 1e-6) and len(I) == 10, \
             f"5 pairs found by name, and again by sky position with different names; {maxdiff(c4.stat_components['duplicates'], E)} mag²"
 
@@ -477,7 +491,7 @@ def main():
         pd.concat(parts).to_csv(tmp / "scatter.csv", index=False)
         cfg = copy.deepcopy(base)
         cfg.standardization.sigma_int, cfg.systematics = "fit", []
-        v = sncov.run([str(tmp / "scatter.csv")], cfg).scatter_fit.values
+        v = run_at_settings([str(tmp / "scatter.csv")], cfg).scatter_fit.values
         return all(abs(v[k] - truth[k]) < .025 for k in truth), "; ".join(f"{k}: true {truth[k]:.2f}, found {v[k]:.3f}" for k in truth)
 
     @check(S4, "Survey error model (COVSCALE, COVADD)", "COVSCALE × light-curve² + COVADD")
@@ -488,7 +502,7 @@ def main():
         d.to_csv(tmp / "sem.csv", index=False)
         cfg = copy.deepcopy(base)
         cfg.uncertainties.use_survey_error_model, cfg.systematics = True, []
-        c = sncov.run([str(tmp / "sem.csv")], cfg, fit_cosmo=False).covariance
+        c = run_at_settings([str(tmp / "sem.csv")], cfg, fit_cosmo=False).covariance
         e = lcv * d.biasCor_muCOVSCALE + d.biasCor_muCOVADD + vpec**2 + (dz * d.zHDERR)**2
         return close(np.diag(c.cov), e, 1e-6), maxdiff(np.diag(c.cov), e) + " mag²"
 
@@ -529,7 +543,7 @@ def main():
             cfg.systematics = [{"name": "test", **spec}]
             for k, v in st.items():
                 setattr(cfg.standardization, k, v)
-            c = sncov.run([str(tmp / "sys.csv")], cfg, fit_cosmo=False).covariance
+            c = run_at_settings([str(tmp / "sys.csv")], cfg, fit_cosmo=False).covariance
             if not c.systematics[0].applied:
                 return False, "not applied: " + c.systematics[0].note
             scale = np.abs(E).max()
@@ -557,7 +571,7 @@ def main():
         d.loc[20, "FITPROB"] = 1e-5
         d.to_csv(tmp / "cuts.csv", index=False)
         keep = (d.x1.abs() <= 3) & d.c.between(-.3, .3) & (d.x1ERR <= 1.5) & d.mB.notna() & (d.FITPROB >= .001)
-        r = sncov.run([str(tmp / "cuts.csv")], Config(), fit_cosmo=False)
+        r = run_at_settings([str(tmp / "cuts.csv")], Config(), fit_cosmo=False)
         return list(r.covariance.names) == list(d.CID[keep]) and len(r.removed) == (~keep).sum(), \
             f"{(~keep).sum()} removed, each listed with a reason; e.g. {r.removed.reason.iloc[0]}"
 
@@ -583,7 +597,7 @@ def main():
 
     @check(S6, "Built-in consistency fit (ΛCDM)", "separate Astropy fit")
     def _():
-        r = sncov.run([str(ref_csv)], base)
+        r = run_at_settings([str(ref_csv)], base)
         a = fit_om(t4.z.to_numpy(), t4.mu.to_numpy(), c4.cov, t4.zhel.to_numpy())
         f = r.cosmology
         e = f.errors["Om0"] if hasattr(f, "errors") else np.nan
@@ -594,7 +608,7 @@ def main():
     def _():
         from scipy.linalg import cho_factor, cho_solve
         from scipy.optimize import minimize
-        f = sncov.run([str(ref_csv)], base, cosmo_model="wCDM").cosmology
+        f = run_at_settings([str(ref_csv)], base, cosmo_model="wCDM").cosmology
         L = cho_factor(c4.cov)
         zz, zh, mu = t4.z.to_numpy(), t4.zhel.to_numpy(), t4.mu.to_numpy()
 
@@ -615,7 +629,7 @@ def main():
         need(bt, bc)
         cfg = Config()
         cfg.systematics = [{"name": "redshift_shift", "type": "redshift", "sigma": 4e-5}, {"name": "mw", "type": "mwebv", "fraction": .05, "R_B": 4.1}]
-        r = sncov.run([str(DEMO / "B_salt_parameters.FITRES")], cfg, base=[str(bt), str(bc)], fit_cosmo=False)
+        r = run_at_settings([str(DEMO / "B_salt_parameters.FITRES")], cfg, base=[str(bt), str(bc)], fit_cosmo=False)
         m = r.merged
         v = np.loadtxt(bc)
         P = v[1:].reshape(1701, 1701)

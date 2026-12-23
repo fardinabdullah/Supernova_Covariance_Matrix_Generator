@@ -84,6 +84,10 @@ ALIASES: Dict[str, List[str]] = {
     "mu_err": ["MUERR_FINAL", "MUERR", "MU_SH0ES_ERR_DIAG", "dmu", "mu_err", "sigma_mu", "e_mu", "muerr", "dDM"],
     "mb_corr": ["m_b_corr", "mb_corr", "mbcorr", "m_b_corrected"],
     "mb_corr_err": ["m_b_corr_err_DIAG", "mb_corr_err", "m_b_corr_err"],
+    # calibrators: SNe whose host has an independent distance (Cepheids, TRGB); needed to measure H0
+    "is_calibrator": ["IS_CALIBRATOR", "iscalibrator", "calibrator"],
+    "calibrator_mu": ["CEPH_DIST", "calibrator_mu", "mu_ceph", "mu_calibrator", "cepheid_mu"],
+    "calibrator_mu_err": ["CEPH_DIST_ERR", "calibrator_mu_err", "mu_ceph_err", "cepheid_mu_err"],
     # light-curve photometry
     "time": ["MJD", "mjd", "time", "jd", "obsmjd", "obs_mjd"],
     "band": ["BAND", "FLT", "band", "filter", "flt", "passband", "bandpass"],

@@ -56,6 +56,7 @@ def main() -> int:
     row = {k: i for i, k in enumerate(key(raw))}
 
     def build(cfg):
+        cfg.fit.enabled = False                  # compare at the configured alpha, beta
         cov = sncov.run([str(TABLE)], cfg).covariance
         ix = np.array([row[k] for k in key(cov.table)])
         if len(set(ix)) != len(ix):

@@ -95,7 +95,8 @@ def fit_one(lc: LightCurve, cfg: LightCurveFit, mb_offset: float = 10.635) -> Di
 
     row: Dict = {"name": lc.name, "status": "failed", "message": ""}
     row.update({k: lc.meta.get(k) for k in ("z", "zhel", "zerr", "vpec_err", "mwebv", "ra", "dec", "survey",
-                                            "host_logmass", "host_logmass_err") if k in lc.meta})
+                                            "host_logmass", "host_logmass_err",
+                                            "is_calibrator", "calibrator_mu", "calibrator_mu_err") if k in lc.meta})
     zhel = lc.meta.get("zhel", lc.meta.get("z"))
     if zhel is None or not np.isfinite(float(zhel)) or float(zhel) <= 0:
         row["message"] = "no redshift"

@@ -24,6 +24,7 @@ Each step has **what to click** and **what to say**.
 | `A_raw_lightcurves_SNANA.zip` | **A**, SNANA format | the same data as a zip of SNANA `.DAT` files |
 | `B_salt_parameters.FITRES` | **B**, SALT fit results | 405 rows, 3 surveys + follow-up duplicates (SNANA FITRES format) |
 | `C_distances_no_header.txt` | **C**, distances | 400 supernovae, **no header line**, like the Union2.1 file |
+| `E_H0_from_raw_lightcurves.csv` | **A**, raw photometry | 140 supernovae, 30 of them with Cepheid distances: **H₀ from raw light curves** |
 | `survey_config.yaml` | config | per-survey intrinsic scatter and calibration, plus an extra β systematic |
 | `D_merge_with_pantheon\` | real data | the published Pantheon+ table and its 1701×1701 matrix |
 
@@ -70,6 +71,31 @@ back to **1 · Data**.
 
 *(Optional: show `A_raw_lightcurves_SNANA.zip`. The same 8 supernovae as SNANA files inside a zip
 give the same result.)*
+
+---
+
+## Scenario H0: the Hubble constant from raw light curves (4 minutes)
+
+A blind test. The file was simulated with **H₀ = 73, α = 0.165, β = 2.90, M = −19.32**. The tool's settings
+are different (α = 0.148, β = 3.112, M = −19.253, H₀ = 70), so a correct answer can only come from the data.
+
+1. **F5**. Point at α, β and M in the sidebar and note their values. Drop **`E_H0_from_raw_lightcurves.csv`** into the data box.
+2. **Build covariance matrix**. It takes about a minute, because 140 light curves are fitted.
+3. **2 · Results**, from top to bottom:
+
+| Section | Point at | Say |
+|---|---|---|
+| Covariance of m_B, x1 and c | the 3 × 3 blocks | "This comes first, straight from the light curves. No α or β in it." |
+| Parameter fit | α, β, then H₀ | "α and β are found from the data. H₀ = 73.7 ± 1.1, and the true value is 73." |
+| Covariance matrix of μ | the line with α, β | "Only now do we have distances and their matrix, built with the fitted α and β." |
+
+4. Change α to 0.10 and β to 2.5 in the sidebar and build again: H₀ stays the same.
+
+> "The tool never saw the true value. The 30 nearby supernovae have Cepheid distances, which fix the
+> brightness M, and the far supernovae then give H₀."
+
+For real data, use the two Pantheon+SH0ES files in `D_merge_with_pantheon\` as **Supernova data** (not as a merge):
+H₀ = 73.5 ± 1.0, published 73.6 ± 1.1.
 
 ---
 
@@ -161,9 +187,9 @@ Click **3 · Downloads** → **Download everything (zip, …)**. Each button sho
 
 | Question | Answer |
 |---|---|
-| *How do you know the matrix is right?* | Three levels of testing. Every formula is checked against an independent calculation (79 automated tests). On simulations with known truth the errors are correctly sized (pulls ~ N(0,1)) and the true Ωm is recovered. On real Pantheon+ data the published result is reproduced (Ωm 0.332 vs 0.334). |
+| *How do you know the matrix is right?* | Three levels of testing. Every formula is checked against an independent calculation (92 automated tests). On simulations with known truth the errors are correctly sized (pulls ~ N(0,1)) and the true Ωm is recovered. On real Pantheon+ data the published result is reproduced (Ωm 0.332 vs 0.334). |
 | *What if our telescope uses a format you didn't list?* | Most tables are read generically, and column names can be mapped by hand in the app or the config. A new reader is a small addition to `readers.py`. |
-| *Where do α, β, M come from?* | The defaults are Pantheon+ values. For our own data they should be fitted or set for our telescope in the config. |
+| *Where do α, β, M come from?* | α and β are fitted from the uploaded data (levels A and B, 20 or more supernovae); the Pantheon+ values in the sidebar are only starting values. M is fitted with the calibrators. |
 | *What do the systematics assume?* | Each systematic is a 1σ shift whose effect on every distance is recorded (the Δμ Δμᵀ method used by JLA and Pantheon+). Their sizes are in the config, and they should be set from our instrument's calibration. |
 | *Why the "consistency check"?* | It's a goodness-of-fit test of the matrix, not a cosmology result. It caught real bugs during development (χ²/dof = 1.7 exposed a problem in the Pantheon+ covariances). |
 | *Can it run without the web page?* | Yes. `sncov build files… -o results` on the command line, or `sncov.run([...])` in Python, for pipelines and clusters. |

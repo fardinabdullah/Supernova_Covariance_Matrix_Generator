@@ -40,6 +40,8 @@ JLA_CONFIG = """# sncov configuration for JLA (Betoule et al. 2014), written by 
 # jla_C_mu_systematic.npy holds intrinsic dispersion, lensing, peculiar velocities and
 # all systematics (computed with alpha = 0.141, beta = 3.101 - keep these values).
 # sncov adds only each SN's light-curve-fit error from jla_lcparams.txt.
+fit:
+  use_fitted_alpha_beta: false   # keep alpha, beta below: the supplied matrix was combined with them
 standardization:
   alpha: 0.141       # JLA best fit
   beta: 3.101        # JLA best fit

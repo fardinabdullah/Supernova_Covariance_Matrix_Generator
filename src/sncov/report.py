@@ -181,6 +181,11 @@ def render_html(run: "RunResult", imgs: Dict[str, str]) -> str:
         pfit = (f"<p>{html.escape(pf.model)}, {pf.n_sn} supernovae; χ²/dof = {pf.chi2:.1f}/{pf.ndof} = "
                 f"{pf.chi2_red:.3f}. {html.escape(h0)}.</p>{_table(pf.table(), floatfmt='{:.5g}')}"
                 + "".join(f"<p class='muted'>{html.escape(x)}</p>" for x in pf.notes))
+        ab = run.alpha_beta
+        if ab:
+            src = "fitted from these data" if ab["source"] == "fitted" else "from the settings"
+            pfit += (f"<p>The distances and their covariance matrix use α = {ab['alpha']:.4f}, "
+                     f"β = {ab['beta']:.4f} ({src}).</p>")
     else:
         pfit = "<p class='muted'>not run</p>"
     merged = ""

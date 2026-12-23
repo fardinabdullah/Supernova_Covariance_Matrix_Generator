@@ -68,6 +68,7 @@ fit:
   enabled: true
   model: LCDM                 # LCDM | wCDM
   fit_alpha_beta: auto        # auto = yes when m_B, x1, c are available (levels A, B); false = keep the values above
+  use_fitted_alpha_beta: true # exported distances and matrix use the fitted alpha, beta (false = the values above)
   # SNe fix only M + 5 log10(H0).  H0 needs calibrator SNe with independent distances
   # (columns IS_CALIBRATOR and CEPH_DIST, as in Pantheon+SH0ES) or a prior on M.
   H0: auto                    # auto | calibrators | M_prior | none
