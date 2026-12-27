@@ -153,8 +153,9 @@ All changes are listed in [CHANGELOG.md](../CHANGELOG.md). Each fault has a test
 6. **Velocities** of neighbouring galaxies count as independent, and so do two supernovae in one galaxy, although they share a part.
 7. In 100 simulated surveys with strong telescope errors the true Ωm lay within 1σ in 62 % of the cases (ideal 68 %), and the pulls had a width of 1.08. The error bars derived from the matrix are therefore
    right to about 10 %. Without the systematic part the width would be 1.89.
-8. **Tested only on Windows 11 with Python 3.14.** A test under Linux with Python 3.12 is prepared for GitHub (`.github/workflows/tests.yml`) and starts with the first push. The start file (`.bat`) and the fonts of
-   the PDF documents exist only on Windows.
+8. **The complete set of tests runs only on Windows 11 with Python 3.14.** GitHub repeats the tests that need no downloaded model files under Linux
+   with Python 3.12 after every push (`.github/workflows/tests.yml`). On 27 December 2026 these were 267 of the 279, and all passed. The start
+   file (`.bat`) and the fonts of the PDF documents exist only on Windows.
 
 ## 10. How far can the results be trusted?
 
