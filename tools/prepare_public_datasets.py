@@ -1,8 +1,8 @@
 """Turn three public releases into files sncov reads directly.
 
-    F:\\CMG\\.venv\\Scripts\\python.exe -I tools\\prepare_public_datasets.py des <folder with DES-Dovekie files>
-    F:\\CMG\\.venv\\Scripts\\python.exe -I tools\\prepare_public_datasets.py jla <lcparams.txt> <folder with jla_v*_covmatrix.dat> <out folder>
-    F:\\CMG\\.venv\\Scripts\\python.exe -I tools\\prepare_public_datasets.py pantheon <folder with STATONLY.cov, CALIB.cov, ...>
+    python -I tools/prepare_public_datasets.py des <folder with DES-Dovekie files>
+    python -I tools/prepare_public_datasets.py jla <lcparams.txt> <folder with jla_v*_covmatrix.dat> <out folder>
+    python -I tools/prepare_public_datasets.py pantheon <folder with STATONLY.cov, CALIB.cov, ...>
 
 DES-SN5YR (Dovekie) ships STAT+SYS.npz as the *inverse* covariance, packed as
 the upper triangle (row-major, numpy.triu_indices) of the 1820 x 1820 matrix.
@@ -25,6 +25,7 @@ common statistical part B added.  SCATTERMOD = B + (BS21 + C11 + G10 without B),
 so B = (BS21 + C11 + G10 - SCATTERMOD) / 2 and each systematic is its file minus B.
 The published total is STATONLY + the eight systematics written here.
 """
+
 from __future__ import annotations
 
 import sys
@@ -33,8 +34,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from sncov.readers import LoadedMatrix, LoadedTable, load  # noqa: E402
-from sncov.validation import validate  # noqa: E402
+from sncov.readers import LoadedMatrix, LoadedTable, load
+from sncov.validation import validate
 
 JLA_CONFIG = """# sncov configuration for JLA (Betoule et al. 2014), written by prepare_public_datasets.py
 # jla_C_mu_systematic.npy holds intrinsic dispersion, lensing, peculiar velocities and
@@ -94,9 +95,18 @@ def prepare_jla(lcparams: Path, vdir: Path, out: Path) -> None:
     # 3N x 3N eta covariance cannot be rebuilt from them (it is not positive
     # definite).  Use the combination itself, with JLA's best-fit alpha and beta.
     a, b = 0.141, 3.101
-    C = (blocks["v0"] + a * a * blocks["va"] + b * b * blocks["vb"]
-         + 2 * a * blocks["v0a"] - 2 * b * blocks["v0b"] - 2 * a * b * blocks["vab"])
+    C = (
+        blocks["v0"]
+        + a * a * blocks["va"]
+        + b * b * blocks["vb"]
+        + 2 * a * blocks["v0a"]
+        - 2 * b * blocks["v0b"]
+        - 2 * a * b * blocks["vab"]
+    )
     C = 0.5 * (C + C.T)
+    rows = sum(len(x.df) for x in load(lcparams) if isinstance(x, LoadedTable))
+    if rows != C.shape[0]:
+        raise SystemExit(f"{lcparams.name} holds {rows} supernovae, the matrices {C.shape[0]}: not the same sample")
     np.save(out / "jla_C_mu_systematic.npy", C)
     stale = out / "jla_C_eta.npy"
     if stale.exists():
@@ -123,12 +133,15 @@ def prepare_pantheon(folder: Path) -> None:
         lines.append(f"  - {{name: {g}, type: matrix, file: '{(out / f'{g}.npy').resolve().as_posix()}'}}\n")
         print(f"{g}.npy: rms {np.sqrt(np.mean(np.abs(np.diag(Y)))):.4f} mag")
     cfg = folder / "pantheon_published_systematics.yaml"
-    cfg.write_text("# Pantheon+ SALT parameters with Pantheon+'s own error model and systematics.\n"
-                   "# Upload Pantheon+SH0ES.dat only: sncov computes the statistical part itself.\n"
-                   "prefer_level: B\n"
-                   "uncertainties: {use_survey_error_model: true}\n"
-                   "cuts: {z_min: 0.01, fitprob_min: 0.0, t0_err_max: 1.0e9}\n"
-                   "systematics:\n" + "".join(lines), encoding="utf-8")
+    cfg.write_text(
+        "# Pantheon+ SALT parameters with Pantheon+'s own error model and systematics.\n"
+        "# Upload Pantheon+SH0ES.dat only: sncov computes the statistical part itself.\n"
+        "prefer_level: B\n"
+        "uncertainties: {use_survey_error_model: true}\n"
+        "cuts: {z_min: 0.01, fitprob_min: 0.0, t0_err_max: 1.0e9}\n"
+        "systematics:\n" + "".join(lines),
+        encoding="utf-8",
+    )
     print(f"wrote {cfg}")
 
 

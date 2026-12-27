@@ -1,6 +1,6 @@
 """Convert the Union3 UNITY input pickle into plain files sncov can read.
 
-    F:\\CMG\\.venv\\Scripts\\python.exe tools\\union3_to_sncov.py <union3 .pickle> <output folder>
+    python -I tools/union3_to_sncov.py <union3 .pickle> <output folder>
 
 Safety: a pickle can run arbitrary code when loaded.  This script never calls
 plain pickle.load.  It uses a whitelist unpickler that only allows the NumPy
@@ -22,6 +22,7 @@ Outputs (in <output folder>):
     union3_calib_derivs.npz  d_mBx1c (N,3,K) + names, for the 'eta_derivatives' systematic
     union3_config.yaml       sncov config that avoids double counting
 """
+
 from __future__ import annotations
 
 import gzip
@@ -36,6 +37,7 @@ import pandas as pd
 
 class _Inert:
     """Stands in for any object we deliberately do not reconstruct."""
+
     def __init__(self, *a, **k):
         pass
 
@@ -44,14 +46,20 @@ class _Inert:
 
 
 _ALLOWED = {
-    ("numpy.core.multiarray", "_reconstruct"), ("numpy._core.multiarray", "_reconstruct"),
-    ("numpy.core.multiarray", "scalar"), ("numpy._core.multiarray", "scalar"),
-    ("numpy", "ndarray"), ("numpy", "dtype"),
-    ("builtins", "dict"), ("builtins", "list"), ("builtins", "set"), ("builtins", "tuple"),
-    ("builtins", "complex"), ("collections", "OrderedDict"),
+    ("numpy.core.multiarray", "_reconstruct"),
+    ("numpy._core.multiarray", "_reconstruct"),
+    ("numpy.core.multiarray", "scalar"),
+    ("numpy._core.multiarray", "scalar"),
+    ("numpy", "ndarray"),
+    ("numpy", "dtype"),
+    ("builtins", "dict"),
+    ("builtins", "list"),
+    ("builtins", "set"),
+    ("builtins", "tuple"),
+    ("builtins", "complex"),
+    ("collections", "OrderedDict"),
 }
-_INERT = {("scipy.interpolate.fitpack2", "RectBivariateSpline"),
-          ("scipy.interpolate._fitpack2", "RectBivariateSpline")}
+_INERT = {("scipy.interpolate.fitpack2", "RectBivariateSpline"), ("scipy.interpolate._fitpack2", "RectBivariateSpline")}
 
 
 class SafeUnpickler(pickle.Unpickler):
@@ -72,6 +80,7 @@ def _angle_deg(x, unit: str) -> float:
     s = s.strip()
     if ":" in s or " " in s:
         from astropy.coordinates import Angle
+
         try:
             return float(Angle(s.replace(" ", ":"), unit=unit).deg)
         except Exception:
@@ -134,17 +143,23 @@ def main(argv):
     snpaths = list(the_data.get("snpaths", []))
     names = [Path(str(p)).name for p in snpaths] if len(snpaths) == n else [f"U3_{i:04d}" for i in range(n)]
 
-    df = pd.DataFrame({
-        "name": names,
-        "survey": [names_s[s] for s in samples],
-        "z": np.asarray(the_data["z_CMB_list"], float),
-        "zhel": np.asarray(the_data["z_helio_list"], float),
-        "mb": np.asarray(the_data["mB_list"], float),
-        "x1": np.asarray(the_data["x1_list"], float),
-        "c": np.asarray(the_data["c_list"], float),
-        "mb_err": np.sqrt(cov[:, 0, 0]), "x1_err": np.sqrt(cov[:, 1, 1]), "c_err": np.sqrt(cov[:, 2, 2]),
-        "cov_mb_x1": cov[:, 0, 1], "cov_mb_c": cov[:, 0, 2], "cov_x1_c": cov[:, 1, 2],
-    })
+    df = pd.DataFrame(
+        {
+            "name": names,
+            "survey": [names_s[s] for s in samples],
+            "z": np.asarray(the_data["z_CMB_list"], float),
+            "zhel": np.asarray(the_data["z_helio_list"], float),
+            "mb": np.asarray(the_data["mB_list"], float),
+            "x1": np.asarray(the_data["x1_list"], float),
+            "c": np.asarray(the_data["c_list"], float),
+            "mb_err": np.sqrt(cov[:, 0, 0]),
+            "x1_err": np.sqrt(cov[:, 1, 1]),
+            "c_err": np.sqrt(cov[:, 2, 2]),
+            "cov_mb_x1": cov[:, 0, 1],
+            "cov_mb_c": cov[:, 0, 2],
+            "cov_x1_c": cov[:, 1, 2],
+        }
+    )
     for key, col in (("mass", "host_logmass"), ("mass_err", "host_logmass_err")):
         v = the_data.get(key)
         if v is not None and len(v) == n:
@@ -159,9 +174,16 @@ def main(argv):
     calib = [str(c) for c in the_data["calib_names"]]
     np.savez_compressed(out / "union3_calib_derivs.npz", d_eta=D, names=np.array(calib))
 
-    (out / "union3_config.yaml").write_text(CONFIG.format(
-        alpha=0.148, beta=3.112, sigma_int=0.10, derivs=(out / "union3_calib_derivs.npz").resolve().as_posix(),
-        k=len(calib)), encoding="utf-8")
+    (out / "union3_config.yaml").write_text(
+        CONFIG.format(
+            alpha=0.148,
+            beta=3.112,
+            sigma_int=0.10,
+            derivs=(out / "union3_calib_derivs.npz").resolve().as_posix(),
+            k=len(calib),
+        ),
+        encoding="utf-8",
+    )
 
     print(f"supernovae: {n}   samples: {len(names_s)}   systematics (derivative columns): {len(calib)}")
     print(f"redshift range {df.z.min():.4f} - {df.z.max():.3f}")

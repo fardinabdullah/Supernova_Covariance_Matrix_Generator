@@ -1,14 +1,34 @@
-"""Cosmological distances, derivatives and a sanity-check cosmology fit."""
+"""Cosmological distances, derivatives and the consistency check of the matrix."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 import numpy as np
-from scipy import integrate, optimize
+from scipy import integrate
+from scipy.linalg import cho_factor, cho_solve
+
+from .minimise import Trial, expected_distances, make_trial, search
 
 C_KMS = 299792.458  # speed of light [km/s]
 LN10 = np.log(10.0)
+
+#: motion of the Sun against the cosmic microwave background: speed [km/s] and direction
+#: (right ascension, declination, J2000 [deg]); Planck Collaboration 2020, A&A 641, A1
+CMB_DIPOLE = (369.82, 167.942, -6.944)
+
+
+def helio_to_cmb(zhel, ra, dec) -> np.ndarray:
+    """Redshift in the rest frame of the cosmic microwave background from the heliocentric one.
+
+    1 + z_cmb = (1 + z_hel) (1 + v cos(theta) / c), theta = angle between the supernova and the
+    direction the Sun moves to.  At z = 0.02 leaving this out changes a distance by up to 0.13 mag."""
+    v, ra0, dec0 = CMB_DIPOLE
+    zhel, ra, dec = (np.asarray(x, dtype=float) for x in (zhel, ra, dec))
+    a, d, a0, d0 = np.radians(ra), np.radians(dec), np.radians(ra0), np.radians(dec0)
+    cos_theta = np.sin(d) * np.sin(d0) + np.cos(d) * np.cos(d0) * np.cos(a - a0)
+    return (1.0 + zhel) * (1.0 + v * cos_theta / C_KMS) - 1.0
 
 
 def _E(z, Om0: float, w0: float = -1.0) -> np.ndarray:
@@ -52,7 +72,7 @@ def dmu_dz(z, H0: float = 70.0, Om0: float = 0.3, w0: float = -1.0) -> np.ndarra
 
 
 # ---------------------------------------------------------------------------
-# Sanity-check cosmology fit
+# Consistency check: does a standard model of the universe fit with these errors?
 # ---------------------------------------------------------------------------
 @dataclass
 class CosmoFit:
@@ -64,7 +84,7 @@ class CosmoFit:
     success: bool
     message: str = ""
     residuals: Optional[np.ndarray] = field(default=None, repr=False)
-    fixed: List[str] = field(default_factory=list)   # parameters held fixed (e.g. Om0 for small samples)
+    fixed: List[str] = field(default_factory=list)  # parameters held fixed (e.g. Om0 for small samples)
     reason: str = ""
 
     @property
@@ -82,71 +102,66 @@ class CosmoFit:
         return abs(self.chi2_red - 1.0) <= self.chi2_tolerance
 
     def summary(self) -> str:
-        ps = ", ".join(f"{k} = {v:.4f} (fixed)" if k in self.fixed else
-                       f"{k} = {v:.4f} ± {self.errors.get(k, float('nan')):.4f}" for k, v in self.params.items())
+        ps = ", ".join(
+            f"{k} = {v:.4f} (fixed)" if k in self.fixed else f"{k} = {v:.4f} ± {self.errors.get(k, float('nan')):.4f}"
+            for k, v in self.params.items()
+        )
         return f"{self.model}: {ps}; chi2/dof = {self.chi2:.1f}/{self.ndof} = {self.chi2_red:.3f}"
 
 
-def _num_hessian(f, x, h=1e-4):
-    x = np.asarray(x, float)
-    n = x.size
-    H = np.zeros((n, n))
-    for i in range(n):
-        for j in range(i, n):
-            ei = np.zeros(n); ej = np.zeros(n)
-            ei[i] = h; ej[j] = h
-            fpp = f(x + ei + ej); fpm = f(x + ei - ej)
-            fmp = f(x - ei + ej); fmm = f(x - ei - ej)
-            H[i, j] = H[j, i] = (fpp - fpm - fmp + fmm) / (4 * h * h)
-    return H
-
-
-def fit_cosmology(z, mu, cov, zhel=None, model: str = "LCDM", H0: float = 70.0,
-                  fix_Om0: Optional[float] = None, reason: str = "") -> CosmoFit:
+def fit_cosmology(
+    z,
+    mu,
+    cov,
+    zhel=None,
+    model: str = "LCDM",
+    H0: float = 70.0,
+    fix_Om0: Optional[float] = None,
+    reason: str = "",
+    hold_Om0: float = 0.3,
+) -> CosmoFit:
     """Fit flat LCDM (Om0) or flat wCDM (Om0, w0) plus a free magnitude offset
     dM (absorbs the H0-M degeneracy) by minimising chi2 = r^T C^-1 r.
 
     With ``fix_Om0`` only dM is fitted (analytically: dM = 1^T C^-1 d / 1^T C^-1 1).
     Used for small or low-redshift samples that cannot constrain Om0; chi2/dof
-    is then still a valid test of the error sizes."""
-    from scipy.linalg import cho_factor, cho_solve
+    is then still a valid test of the error sizes.  When a free Om0 (or w0) runs to a
+    limit, it is held at ``hold_Om0`` (and -1), and ``reason`` says so."""
+    z = np.asarray(z, float)
+    mu = np.asarray(mu, float)
+    factor = cho_factor(cov, lower=True)
+    solve = lambda v: cho_solve(factor, v)
+    theory = lambda Om0, w0: distance_modulus(z, zhel, H0, Om0, w0)
 
-    z = np.asarray(z, float); mu = np.asarray(mu, float)
-    cho = cho_factor(cov, lower=True)
-    if fix_Om0 is not None:
-        d = mu - distance_modulus(z, zhel, H0, fix_Om0)
-        one = np.ones_like(d)
-        Ci1 = cho_solve(cho, one)
-        dM = float(d @ Ci1 / (one @ Ci1))
-        r = d - dM
-        return CosmoFit(model="flat LCDM, Ωm fixed", params={"Om0": float(fix_Om0), "dM": dM},
-                        errors={"Om0": 0.0, "dM": float(1.0 / np.sqrt(one @ Ci1))},
-                        chi2=float(r @ cho_solve(cho, r)), ndof=len(z) - 1, success=True,
-                        residuals=r, fixed=["Om0"], reason=reason)
+    def trial(p: Dict[str, float], names: List[str]) -> Trial:
+        mid, d1, d2 = expected_distances(theory, p, names)
+        rest = lambda s: {k: -2 * s @ v for k, v in d2.items()}
+        return make_trial(mu - mid, solve, {k: -v for k, v in d1.items()}, rest=rest)
 
-    def chi2(p):
-        Om0 = p[0]; dM = p[1]; w0 = p[2] if model.upper() == "WCDM" else -1.0
-        if not (0.0 < Om0 < 1.0):
-            return 1e30
-        r = mu - distance_modulus(z, zhel, H0, Om0, w0) - dM
-        return float(r @ cho_solve(cho, r))
-
-    names = ["Om0", "dM"] + (["w0"] if model.upper() == "WCDM" else [])
-    x0 = [0.3, float(np.mean(mu - distance_modulus(z, zhel, H0, 0.3)))] + ([-1.0] if len(names) == 3 else [])
-    bounds = [(0.01, 0.99), (None, None)] + ([(-3.0, 0.5)] if len(names) == 3 else [])
-    res = optimize.minimize(chi2, x0, method="L-BFGS-B", bounds=bounds)
-    res = optimize.minimize(chi2, res.x, method="Nelder-Mead", options={"xatol": 1e-7, "fatol": 1e-7, "maxiter": 5000})
-    try:
-        H = _num_hessian(chi2, res.x) / 2.0
-        covp = np.linalg.inv(H)
-        errs = np.sqrt(np.clip(np.diag(covp), 0, None))
-    except np.linalg.LinAlgError:
-        errs = np.full(len(names), np.nan)
-    Om0, dM = res.x[0], res.x[1]
-    w0 = res.x[2] if len(names) == 3 else -1.0
-    resid = mu - distance_modulus(z, zhel, H0, Om0, w0) - dM
-    return CosmoFit(model="flat wCDM" if len(names) == 3 else "flat LCDM",
-                    params=dict(zip(names, map(float, res.x))),
-                    errors=dict(zip(names, map(float, errs))),
-                    chi2=float(res.fun), ndof=len(z) - len(names),
-                    success=bool(res.success), message=str(res.message), residuals=resid)
+    best, last, names = {"Om0": fix_Om0, "w0": -1.0}, None, []
+    if fix_Om0 is None:
+        names = ["Om0", "w0"] if model.upper() == "WCDM" else ["Om0"]
+        best, last, ok = search(lambda p: trial(p, names), {"Om0": 0.3, "w0": -1.0}, names)
+        if not ok:
+            what = " and w" if len(names) == 2 else ""
+            reason = (
+                f"these supernovae cannot constrain Ωm{what}: the best value lies at a limit, so Ωm is held at "
+                f"{hold_Om0:g}; χ²/dof still tests the error sizes"
+            )
+            best, last, names = {"Om0": hold_Om0, "w0": -1.0}, None, []
+    if last is None:
+        last = trial(best, [])
+    err = dict(zip([*names, "dM"], last.errors, strict=True))
+    order = ["Om0", "dM"] + ["w0"] * ("w0" in names)
+    values = {**best, "dM": last.shift}
+    return CosmoFit(
+        model="flat wCDM" if "w0" in names else "flat LCDM" if names else "flat LCDM, Ωm fixed",
+        params={k: float(values[k]) for k in order},
+        errors={k: err.get(k, 0.0) for k in order},
+        chi2=last.chi2,
+        ndof=len(z) - len(names) - 1,
+        success=True,
+        residuals=mu - theory(best["Om0"], best["w0"]) - last.shift,
+        fixed=[] if names else ["Om0"],
+        reason=reason,
+    )

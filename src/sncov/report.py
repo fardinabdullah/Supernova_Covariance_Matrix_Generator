@@ -1,10 +1,12 @@
 """Write every product of a run to an output directory, including a
 self-contained HTML report (figures embedded, no external resources)."""
+
 from __future__ import annotations
 
 import base64
 import html
 import io
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, Sequence
 
@@ -15,6 +17,69 @@ from . import export, plots
 
 if TYPE_CHECKING:  # pragma: no cover
     from .pipeline import RunResult
+
+
+FIGURES = (
+    "hubble_diagram",
+    "correlation_matrix",
+    "covariance_matrix",
+    "error_budget",
+    "errors_vs_redshift",
+    "eigenvalues",
+    "merged_correlation",
+)
+RESULTS = (  # every file that a run can write
+    "covariance_total.cov",
+    "covariance_stat.cov",
+    "covariance_sys.cov",
+    "covariance.npz",
+    "covariance.fits",
+    "covariance_total.csv",
+    "hubble_table.csv",
+    "error_budget.csv",
+    "removed_by_cuts.csv",
+    "lightcurve_fits.csv",
+    "lightcurve_failures.csv",
+    "merged_covariance.cov",
+    "merged_table.csv",
+    "covariance_mB_x1_c.npz",
+    "covariance_per_supernova.csv",
+    "alpha_beta_fit.json",
+    "validation.json",
+    "provenance.json",
+    "config_used.yaml",
+    "report.html",
+    *(f"figures/{name}.png" for name in FIGURES),
+)
+
+
+def check_output(outdir, inputs: Sequence = ()) -> None:
+    """Stop when the results cannot be written to this folder, or would replace an input file of the run."""
+    out = Path(outdir).resolve()
+    place = next((p for p in (out, *out.parents) if p.exists()), out)  # the folder may not exist yet
+    if place.is_file():
+        raise ValueError(f"cannot write results to {outdir}: {place.name} is a file, not a folder")
+    test = place / f".sncov_{os.getpid()}"
+    try:
+        test.touch()
+        test.unlink()
+    except OSError as e:
+        raise ValueError(f"cannot write results to {outdir}: {e.strerror}") from None
+    old = {out / name for name in RESULTS if (out / name).exists()}
+    for p in inputs:
+        if Path(p).resolve() in old:
+            raise ValueError(f"the results would replace the input file {p}: choose another output folder")
+    for p in sorted(old):
+        try:
+            open(p, "r+b").close()
+        except OSError:  # Excel, for example, locks the files it shows
+            raise ValueError(f"cannot replace {p}: it is open in another program or write-protected") from None
+
+
+def clear_results(outdir) -> None:
+    """Delete the results of an earlier run, so that a folder never holds a mixture of two. Other files stay."""
+    for name in RESULTS:
+        (Path(outdir) / name).unlink(missing_ok=True)
 
 
 def _fig_b64(fig) -> str:
@@ -28,23 +93,29 @@ def make_figures(run: "RunResult") -> Dict[str, object]:
     cov, t = run.covariance, run.covariance.table
     zhel = t["zhel"] if "zhel" in t.columns else None
     figs = {
-        "hubble_diagram": plots.hubble_diagram(t["z"], t["mu"], t["mu_err_total"], run.cosmology, zhel,
-                                               run.config.fiducial.H0),
+        "hubble_diagram": plots.hubble_diagram(
+            t["z"], t["mu"], t["mu_err_total"], run.cosmology, zhel, run.config.fiducial.H0
+        ),
         "correlation_matrix": plots.matrix_image(cov.cov, t["z"].to_numpy(), "correlation"),
         "covariance_matrix": plots.matrix_image(cov.cov, t["z"].to_numpy(), "covariance"),
         "error_budget": plots.error_budget(cov.error_budget()),
-        "errors_vs_redshift": plots.errors_vs_z(t["z"], t["mu_err_stat"] if "mu_err_stat" in t else t["mu_err_total"],
-                                                t["mu_err_sys"] if "mu_err_sys" in t else np.zeros(len(t))),
+        "errors_vs_redshift": plots.errors_vs_z(
+            t["z"],
+            t["mu_err_stat"] if "mu_err_stat" in t else t["mu_err_total"],
+            t["mu_err_sys"] if "mu_err_sys" in t else np.zeros(len(t)),
+        ),
         "eigenvalues": plots.eigen_spectrum(cov.cov),
     }
     if run.merged is not None:
-        figs["merged_correlation"] = plots.matrix_image(run.merged.cov, run.merged.table["z"].to_numpy(),
-                                                        "correlation", "Merged sample - correlation")
+        figs["merged_correlation"] = plots.matrix_image(
+            run.merged.cov, run.merged.table["z"].to_numpy(), "correlation", "Merged sample - correlation"
+        )
     return figs
 
 
-def export_run(run: "RunResult", outdir, formats: Sequence[str] = ("cov", "npz", "fits"),
-               report: bool = True, figures: bool = True) -> Dict[str, Path]:
+def export_run(
+    run: "RunResult", outdir, formats: Sequence[str] = export.DEFAULT_FORMATS, report: bool = True, figures: bool = True
+) -> Dict[str, Path]:
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
     cov = run.covariance
@@ -68,14 +139,18 @@ def export_run(run: "RunResult", outdir, formats: Sequence[str] = ("cov", "npz",
 
     if "cov" in formats:
         files["cov_total"] = export.write_cov(out / "covariance_total.cov", cov.cov)
-    if "cov_parts" in formats:   # stat/sys are always inside the .npz and .fits; text copies on request
+    if "cov_parts" in formats:  # stat/sys are always inside the .npz and .fits; text copies on request
         files["cov_stat"] = export.write_cov(out / "covariance_stat.cov", cov.cov_stat)
         files["cov_sys"] = export.write_cov(out / "covariance_sys.cov", cov.cov_sys)
     if "npz" in formats:
         files["npz"] = export.write_npz(out / "covariance.npz", {**mats, **comps}, cov.table)
     if "fits" in formats:
-        files["fits"] = export.write_fits(out / "covariance.fits", {**mats, **comps}, cov.table,
-                                          {"N_SN": cov.n, "LEVEL": run.level.value, "SNCOVVER": run.provenance.get("version")})
+        files["fits"] = export.write_fits(
+            out / "covariance.fits",
+            {**mats, **comps},
+            cov.table,
+            {"N_SN": cov.n, "LEVEL": run.level.value, "SNCOVVER": run.provenance.get("version")},
+        )
     if "csv" in formats:
         files["csv"] = export.write_csv_matrix(out / "covariance_total.csv", cov.cov, names)
 
@@ -90,15 +165,20 @@ def export_run(run: "RunResult", outdir, formats: Sequence[str] = ("cov", "npz",
     if run.merged is not None:
         files["merged_cov"] = export.write_cov(out / "merged_covariance.cov", run.merged.cov)
         files["merged_table"] = export.write_table(out / "merged_table.csv", run.merged.table)
-    if run.eta_cov is not None and ("npz" in formats or "eta" in formats):
+    if run.eta_cov is not None and "npz" in formats:
         # the matrix before alpha and beta: six N x N blocks (JLA form) + the light-curve parameters
         files["eta_cov"] = run.eta_cov.save(out / "covariance_mB_x1_c.npz")
-    if run.param_fit is not None and formats:
-        files["param_fit"] = export.write_json(out / "parameter_fit.json", run.param_fit.to_dict())
-        files["param_table"] = export.write_table(out / "parameter_fit.csv", run.param_fit.table())
-    files["validation"] = export.write_json(out / "validation.json", {
-        "total": cov.validation.to_dict(), "repair": cov.repair,
-        "merged": run.merged.validation.to_dict() if run.merged else None})
+        files["eta_per_sn"] = export.write_table(out / "covariance_per_supernova.csv", run.eta_cov.per_supernova())
+    if run.ab_fit is not None and formats:
+        files["alpha_beta_fit"] = export.write_json(out / "alpha_beta_fit.json", run.ab_fit.to_dict())
+    files["validation"] = export.write_json(
+        out / "validation.json",
+        {
+            "total": cov.validation.to_dict(),
+            "repair": cov.repair,
+            "merged": run.merged.validation.to_dict() if run.merged else None,
+        },
+    )
     files["provenance"] = export.write_json(out / "provenance.json", {**run.provenance, "log": run.log})
     files["config"] = out / "config_used.yaml"
     run.config.to_yaml(files["config"])
@@ -144,6 +224,7 @@ def _table(df: pd.DataFrame, max_rows: int = 200, floatfmt: str = "{:.5g}") -> s
 
 def _timing_line(run) -> str:
     from .timing import format_seconds
+
     total = sum(run.timings.values())
     line = f"Total {format_seconds(total)} on {run.provenance.get('host', 'this computer')}"
     return line + ". The figures and this report are timed up to the moment they started being written."
@@ -156,9 +237,18 @@ def render_html(run: "RunResult", imgs: Dict[str, str]) -> str:
     badge = "<span class='badge ok'>✓ passed</span>" if v.passed else "<span class='badge bad'>✕ failed</span>"
     budget = cov.error_budget().copy()
     budget["variance_fraction"] = (budget["variance_fraction"] * 100).map(lambda x: f"{x:.1f}%")
-    syst = pd.DataFrame([{"systematic": s.name, "type": s.type, "applied": "yes" if s.applied else "no",
-                          "rms σ [mag]": s.rms_mag if s.applied else float("nan"), "note": s.note or s.doc}
-                         for s in cov.systematics])
+    syst = pd.DataFrame(
+        [
+            {
+                "systematic": s.name,
+                "type": s.type,
+                "applied": "yes" if s.applied else "no",
+                "rms σ [mag]": s.rms_mag if s.applied else float("nan"),
+                "note": s.note or s.doc,
+            }
+            for s in cov.systematics
+        ]
+    )
     inputs = pd.DataFrame(prov.get("inputs", []))
     sw = pd.DataFrame([prov.get("software", {})])
     tiles = [
@@ -167,34 +257,44 @@ def render_html(run: "RunResult", imgs: Dict[str, str]) -> str:
         ("Median σ<sub>μ</sub> total", f"{np.median(cov.table['mu_err_total']):.3f} mag"),
         ("Condition number", f"{v.condition_number:.2e}"),
     ]
-    tiles_html = "".join(f"<div class='tile'><div class='tl'>{a}</div><div class='tv'>{b}</div></div>" for a, b in tiles)
+    tiles_html = "".join(
+        f"<div class='tile'><div class='tl'>{a}</div><div class='tv'>{b}</div></div>" for a, b in tiles
+    )
     fig_html = "".join(
         f"<figure><img alt='{k.replace('_', ' ')}' src='data:image/png;base64,{b}'/>"
-        f"<figcaption>{k.replace('_', ' ').capitalize()}</figcaption></figure>" for k, b in imgs.items())
-    cosmo = f"<p>{html.escape(run.cosmology.summary())}</p><p class='muted'>Sanity check only (dM absorbs the H0–M degeneracy); not a cosmological result.</p>" \
-        if run.cosmology else "<p class='muted'>not run</p>"
-    pf = run.param_fit
+        f"<figcaption>{k.replace('_', ' ').capitalize()}</figcaption></figure>"
+        for k, b in imgs.items()
+    )
+    cosmo = (
+        f"<p>{html.escape(run.cosmology.summary())}</p>"
+        + (f"<p class='muted'>{html.escape(run.cosmology.reason)}</p>" if run.cosmology.reason else "")
+        + "<p class='muted'>This tests the matrix: χ²/dof near 1 means the errors have the right size. It is not a cosmological result; dM is the common zero point of all distances.</p>"
+        if run.cosmology
+        else "<p class='muted'>not run</p>"
+    )
+    pf, ab = run.ab_fit, run.alpha_beta
+    pfit = ""
     if pf is not None:
-        h0 = {"calibrators": f"H0 from {pf.n_calibrators} calibrator supernovae (independent distances)",
-              "M prior": "H0 from the prior on M", "none": "H0 not measured (no calibrators, no M prior): "
-                                                           "M is quoted for H0 = 70"}[pf.h0_method]
-        pfit = (f"<p>{html.escape(pf.model)}, {pf.n_sn} supernovae; χ²/dof = {pf.chi2:.1f}/{pf.ndof} = "
-                f"{pf.chi2_red:.3f}. {html.escape(h0)}.</p>{_table(pf.table(), floatfmt='{:.5g}')}"
-                + "".join(f"<p class='muted'>{html.escape(x)}</p>" for x in pf.notes))
-        ab = run.alpha_beta
-        if ab:
-            src = "fitted from these data" if ab["source"] == "fitted" else "from the settings"
-            pfit += (f"<p>The distances and their covariance matrix use α = {ab['alpha']:.4f}, "
-                     f"β = {ab['beta']:.4f} ({src}).</p>")
-    else:
-        pfit = "<p class='muted'>not run</p>"
+        pfit = (
+            f"<p>{pf.n_sn} supernovae; χ²/dof = {pf.chi2:.1f}/{pf.ndof} = {pf.chi2_red:.3f}.</p>"
+            f"{_table(pf.table(), floatfmt='{:.5g}')}"
+            + "".join(f"<p class='muted'>{html.escape(x)}</p>" for x in pf.notes)
+        )
+    if ab:
+        src = "fitted from these data" if ab["source"] == "fitted" else "from the settings"
+        pfit += (
+            f"<p>The distances and their covariance matrix use α = {ab['alpha']:.4f}, β = {ab['beta']:.4f} ({src}).</p>"
+        )
+    pfit = pfit or "<p class='muted'>not used: the distances were given or came straight from the light curves</p>"
     merged = ""
     if run.merged is not None:
         m = run.merged
-        merged = (f"<h2>Merge with published sample</h2><p>{m.n_base} base + {m.n_new} new = {m.n_base + m.n_new} SNe. "
-                  f"Validation: {html.escape(m.validation.summary())}</p>"
-                  f"<p>Cross-sample terms from: {html.escape(', '.join(m.cross_terms) or 'none')}</p>"
-                  f"<ul>{''.join(f'<li>{html.escape(s)}</li>' for s in m.skipped)}</ul>")
+        merged = (
+            f"<h2>Merge with published sample</h2><p>{m.n_base} base + {m.n_new} new = {m.n_base + m.n_new} SNe. "
+            f"Validation: {html.escape(m.validation.summary())}</p>"
+            f"<p>Cross-sample terms from: {html.escape(', '.join(m.cross_terms) or 'none')}</p>"
+            f"<ul>{''.join(f'<li>{html.escape(s)}</li>' for s in m.skipped)}</ul>"
+        )
     notes = "".join(f"<li>{html.escape(n)}</li>" for n in cov.notes + (run.merged.notes if run.merged else []))
     dups = "".join(f"<li>{html.escape(' = '.join(d))}</li>" for d in cov.duplicates)
     log = html.escape("\n".join(run.log))
@@ -202,9 +302,12 @@ def render_html(run: "RunResult", imgs: Dict[str, str]) -> str:
     vmsg = "".join(f"<li>{html.escape(m)}</li>" for m in v.messages)
     lc = ""
     if run.lc_fits is not None:
-        lc = (f"<h2>Light-curve fits</h2><p>{len(run.lc_fits)} fitted, "
-              f"{0 if run.lc_failures is None else len(run.lc_failures)} failed (model {html.escape(run.config.lightcurve.model)}).</p>"
-              + _table(run.lc_failures))
+        lc = (
+            f"<h2>Light-curve fits</h2><p>{len(run.lc_fits)} fitted, "
+            f"{0 if run.lc_failures is None else len(run.lc_failures)} failed "
+            f"({'direct distances, model MLCS2k2' if run.method == 'direct' else 'model ' + html.escape(run.config.lightcurve.model)}).</p>"
+            + _table(run.lc_failures)
+        )
 
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>SN Covariance Report</title>
@@ -229,19 +332,19 @@ figcaption{{color:#52514e;font-size:12px;padding:4px 6px}}
 pre{{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font-size:12px}}
 </style></head><body><main>
 <h1>Supernova distance covariance report</h1>
-<p class="muted">sncov {html.escape(str(prov.get('version')))} · {html.escape(str(prov.get('timestamp_utc')))} · {html.escape(run.level.label)}</p>
+<p class="muted">sncov {html.escape(str(prov.get("version")))} · {html.escape(str(prov.get("timestamp_utc")))} · {html.escape(run.level.label)}</p>
 <div class="tiles">{tiles_html}</div>
 <h2>Validation {badge}</h2><p>{html.escape(v.summary())}</p><ul>{vmsg}</ul>
 <h2>Figures</h2><div class="figs">{fig_html}</div>
 <h2>Error budget</h2>{_table(budget)}
 <h2>Systematics</h2>{_table(syst)}
-<h2>Parameter fit (H0, Ωm, α, β, M)</h2>{pfit}
-<h2>Cosmology sanity check</h2>{cosmo}
+<h2>α and β</h2>{pfit}
+<h2>Consistency check</h2>{cosmo}
 {merged}
 {lc}
-<h2>Quality cuts</h2><p>{prov.get('n_input')} input rows, {prov.get('n_removed')} removed.</p>{_table(run.removed)}
-<h2>Duplicate supernovae</h2>{('<ul>' + dups + '</ul>') if dups else "<p class='muted'>none</p>"}
-<h2>Notes</h2><ul>{notes or '<li>none</li>'}</ul>
+<h2>Quality cuts</h2><p>{prov.get("n_input")} input rows, {prov.get("n_removed")} removed.</p>{_table(run.removed)}
+<h2>Duplicate supernovae</h2>{("<ul>" + dups + "</ul>") if dups else "<p class='muted'>none</p>"}
+<h2>Notes</h2><ul>{notes or "<li>none</li>"}</ul>
 <h2>Run time</h2><p>{html.escape(_timing_line(run))}</p>{_table(pd.DataFrame([{"step": k, "seconds": round(v, 3)} for k, v in run.timings.items()]))}
 <h2>Provenance</h2><h3 class="muted">Inputs</h3>{_table(inputs)}<h3 class="muted">Software</h3>{_table(sw)}
 <h2>Run log</h2><pre>{log}</pre>

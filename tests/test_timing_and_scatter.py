@@ -1,4 +1,5 @@
 """Build timing and per-sample sigma_int fitting."""
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -27,6 +28,7 @@ def test_run_records_timings_and_provenance(tmp_path, salt_csv):
     res.export(tmp_path / "o")
     assert "export" in res.timings
     import json
+
     prov = json.loads((tmp_path / "o" / "provenance.json").read_text())
     assert "export" in prov["timings_s"] and prov["total_s"] >= prov["build_s"]
 
@@ -38,7 +40,9 @@ def test_sigma_int_fit_recovers_per_sample_scatter(tmp_path):
     b["CID"] = "N" + b["CID"]
     p = tmp_path / "two.csv"
     pd.concat([a, b]).to_csv(p, index=False)
-    cfg = Config(); cfg.standardization.sigma_int = "fit"; cfg.systematics = []
+    cfg = Config()
+    cfg.standardization.sigma_int = "fit"
+    cfg.systematics = []
     res = sncov.run([p], cfg)
     f = res.scatter_fit
     assert f is not None and f.converged
@@ -50,18 +54,16 @@ def test_sigma_int_fit_recovers_per_sample_scatter(tmp_path):
 
 
 def test_sigma_int_fit_not_applied_to_total_errors(tmp_path, dist_df):
-    p = tmp_path / "c.csv"; dist_df.to_csv(p, index=False)
-    cfg = Config(); cfg.standardization.sigma_int = "fit"
+    p = tmp_path / "c.csv"
+    dist_df.to_csv(p, index=False)
+    cfg = Config()
+    cfg.standardization.sigma_int = "fit"
     res = sncov.run([p], cfg, fit_cosmo=False)
-    assert res.scatter_fit is None and any("not applied" in l for l in res.log)
+    assert res.scatter_fit is None and any("not applied" in line for line in res.log)
 
 
 def test_survey_error_model(salt_csv):
     """COVSCALE * light-curve + COVADD replaces sigma_int and lensing."""
-    import numpy as np
-    import pandas as pd
-    import pytest
-    from sncov.config import Config
     from sncov.covariance import build_statistical
     from sncov.readers import load
     from sncov.schema import DataLevel
@@ -75,7 +77,7 @@ def test_survey_error_model(salt_csv):
     with pytest.raises(ValueError, match="COVSCALE"):
         build_statistical(df, DataLevel.SALT, cfg)
     rng = np.random.default_rng(1)
-    df["err_scale"], df["err_add"] = rng.uniform(.3, 1, len(df)), rng.uniform(.005, .03, len(df))
+    df["err_scale"], df["err_add"] = rng.uniform(0.3, 1, len(df)), rng.uniform(0.005, 0.03, len(df))
     comps, _, _ = build_statistical(df, DataLevel.SALT, cfg)
     assert not {"intrinsic", "lensing", "bias_correction_error"} & set(comps)
     np.testing.assert_allclose(np.diag(comps["light_curve"]), lc * df.err_scale)

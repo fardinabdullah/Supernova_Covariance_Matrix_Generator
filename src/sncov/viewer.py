@@ -6,6 +6,7 @@ A full SN covariance is far too large to read (Pantheon+ is 1701 x 1701 =
 different positions, so off-diagonal blocks (e.g. low-z vs high-z SNe) can be
 inspected too.
 """
+
 from __future__ import annotations
 
 from typing import Optional, Sequence
@@ -28,9 +29,15 @@ def clamp_start(start: int, size: int, n: int) -> int:
     return int(min(max(int(start), 0), max(n - size, 0)))
 
 
-def matrix_window(C: np.ndarray, names: Sequence[str], row_start: int = 0,
-                  col_start: Optional[int] = None, size: int = MAX_WINDOW,
-                  kind: str = "covariance", order: Optional[np.ndarray] = None) -> pd.DataFrame:
+def matrix_window(
+    C: np.ndarray,
+    names: Sequence[str],
+    row_start: int = 0,
+    col_start: Optional[int] = None,
+    size: int = MAX_WINDOW,
+    kind: str = "covariance",
+    order: Optional[np.ndarray] = None,
+) -> pd.DataFrame:
     """Return a labelled ``size x size`` block of the matrix.
 
     Parameters
@@ -49,7 +56,7 @@ def matrix_window(C: np.ndarray, names: Sequence[str], row_start: int = 0,
     order = np.arange(n) if order is None else np.asarray(order)
     r0 = clamp_start(row_start, size, n)
     c0 = clamp_start(r0 if col_start is None else col_start, size, n)
-    rows, cols = order[r0:r0 + size], order[c0:c0 + size]
+    rows, cols = order[r0 : r0 + size], order[c0 : c0 + size]
     if kind == "correlation":
         d = np.sqrt(np.clip(np.diag(C), 1e-300, None))
         block = C[np.ix_(rows, cols)] / np.outer(d[rows], d[cols])
@@ -67,7 +74,7 @@ def format_window(df: pd.DataFrame) -> str:
     fmt = (lambda v: f"{v:+.3f}") if kind == "correlation" else (lambda v: f"{v:.3e}")
     w = max(10, max(len(str(c)) for c in df.columns) + 1)
     lab = max(len(str(i)) for i in df.index) + 1
-    lines = [" " * lab + "".join(f"{str(c)[:w - 1]:>{w}}" for c in df.columns)]
+    lines = [" " * lab + "".join(f"{str(c)[: w - 1]:>{w}}" for c in df.columns)]
     for i, row in df.iterrows():
         lines.append(f"{str(i):<{lab}}" + "".join(f"{fmt(v):>{w}}" for v in row.values))
     r, c = df.attrs.get("row_range"), df.attrs.get("col_range")

@@ -1,0 +1,16 @@
+# Text files are stored with LF and checked out with the line ending of the computer.
+* text=auto
+*.bat text eol=crlf
+
+# Data files are never converted: the SHA-256 of every input is part of the provenance of a run.
+demo/*.csv -text
+demo/*.txt -text
+demo/*.FITRES -text
+demo/D_merge_with_pantheon/* -text
+external/** -text
+docs/build/data/* -text
+
+*.pdf binary
+*.png binary
+*.zip binary
+*.npz binary

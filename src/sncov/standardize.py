@@ -4,12 +4,14 @@
 
 and the per-supernova 3x3 covariance of (mB, x1, c).
 """
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
 from .config import Standardization
+from .schema import possible
 
 LN10 = np.log(10.0)
 
@@ -28,11 +30,12 @@ def ensure_mb(df: pd.DataFrame, offset: float = 10.635) -> pd.DataFrame:
         return df
     df = df.copy()
     x0 = df["x0"].astype(float)
+    x0 = x0.where(x0 > 0)  # 0 is no brightness
     d = -2.5 / (LN10 * x0)
     if "mb" not in df.columns:
-        df["mb"] = -2.5 * np.log10(x0) + offset
+        df["mb"] = possible("mb", -2.5 * np.log10(x0) + offset)
     if "x0_err" in df.columns and "mb_err" not in df.columns:
-        df["mb_err"] = np.abs(d) * df["x0_err"].astype(float)
+        df["mb_err"] = possible("mb_err", np.abs(d) * df["x0_err"].astype(float))
     if "cov_x0_x1" in df.columns and "cov_mb_x1" not in df.columns:
         df["cov_mb_x1"] = d * df["cov_x0_x1"].astype(float)
     if "cov_x0_c" in df.columns and "cov_mb_c" not in df.columns:
@@ -56,10 +59,11 @@ def host_correction(logmass, gamma: float, step: float = 10.0, tau: float = 0.0)
 def compute_mu(df: pd.DataFrame, std: Standardization, **override) -> np.ndarray:
     """Distance modulus for every row.  Any Standardization field can be
     overridden by keyword (used to evaluate systematic shifts)."""
-    p = {k: override.get(k, getattr(std, k)) for k in
-         ("alpha", "beta", "M", "gamma", "mass_step", "mass_tau", "use_biascor")}
-    mu = (df["mb"].to_numpy(float) - p["M"] + p["alpha"] * df["x1"].to_numpy(float)
-          - p["beta"] * df["c"].to_numpy(float))
+    p = {
+        k: override.get(k, getattr(std, k))
+        for k in ("alpha", "beta", "M", "gamma", "mass_step", "mass_tau", "use_biascor")
+    }
+    mu = df["mb"].to_numpy(float) - p["M"] + p["alpha"] * df["x1"].to_numpy(float) - p["beta"] * df["c"].to_numpy(float)
     if p["gamma"] and "host_logmass" in df.columns:
         mu = mu + host_correction(df["host_logmass"], p["gamma"], p["mass_step"], p["mass_tau"])
     if p["use_biascor"] and "biascor" in df.columns:

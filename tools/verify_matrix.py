@@ -17,6 +17,7 @@ This checks the calculation. It does not check the inputs (the size of the
 systematic errors, alpha, beta, sigma_int), which come from the survey.
 sigma_int is fixed at 0.10 here so that both calculations use the same value.
 """
+
 import os
 import sys
 from pathlib import Path
@@ -27,14 +28,14 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "external" / "union3"
 ALPHA, BETA, SIGMA_INT = 0.148, 3.112, 0.10
-TOLERANCE = 1e-10          # mag^2; typical diagonal entries are about 0.03
+TOLERANCE = 1e-10  # mag^2; typical diagonal entries are about 0.03
 
 
 def hand_calculation(alpha: float, beta: float, sigma_int: float) -> np.ndarray:
     """The equation in plain NumPy. Nothing from sncov is used here."""
     t = pd.read_csv(DATA / "union3_salt.csv")
     with np.load(DATA / "union3_calib_derivs.npz", allow_pickle=False) as f:
-        shifts = f["d_eta"]                                   # (supernova, [mB, x1, c], systematic)
+        shifts = f["d_eta"]  # (supernova, [mB, x1, c], systematic)
     a = np.array([1.0, alpha, -beta])
 
     S = np.zeros((len(t), 3, 3))
@@ -51,15 +52,16 @@ def hand_calculation(alpha: float, beta: float, sigma_int: float) -> np.ndarray:
 def tool_calculation() -> np.ndarray:
     import sncov
     from sncov.config import Config
+
     cfg = Config.from_yaml(DATA / "union3_config.yaml")
     cfg.standardization.alpha, cfg.standardization.beta = ALPHA, BETA
     cfg.standardization.sigma_int = SIGMA_INT
-    cfg.fit.enabled = False                                   # compare at the given alpha, beta
+    cfg.fit.enabled = False  # compare at the given alpha, beta
     return sncov.run([str(DATA / "union3_salt.csv")], cfg).covariance.cov
 
 
 def main() -> int:
-    os.chdir(ROOT)                                            # the config uses paths relative to the project
+    os.chdir(ROOT)  # the config uses paths relative to the project
     print("Building the matrix with the tool ...", flush=True)
     tool = tool_calculation()
     print("Building the matrix by hand (NumPy only) ...\n", flush=True)
@@ -82,8 +84,10 @@ def main() -> int:
     # The check must be able to fail: a 1% error in beta has to be noticed.
     wrong = np.abs(tool - hand_calculation(ALPHA, 1.01 * BETA, SIGMA_INT))
     detected = bool((wrong > TOLERANCE).any())
-    print(f"Test with a wrong beta    {int((wrong > TOLERANCE).sum()):,} entries differ "
-          f"({'error detected, as it should be' if detected else 'ERROR NOT DETECTED'})")
+    print(
+        f"Test with a wrong beta    {int((wrong > TOLERANCE).sum()):,} entries differ "
+        f"({'error detected, as it should be' if detected else 'ERROR NOT DETECTED'})"
+    )
 
     ok = bool((diff <= TOLERANCE).all()) and detected
     print("\nRESULT: " + ("PASSED, the tool's matrix equals the separate calculation." if ok else "FAILED"))

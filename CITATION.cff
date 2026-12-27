@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+title: "sncov: Supernova Distance Covariance Toolkit"
+message: "If you use this software, please cite it, and the papers of the methods and data you used (docs/METHOD.md, References)."
+type: software
+version: 1.1.0
+date-released: "2026-12-27"
+license: BSD-3-Clause
+authors:
+  - name: "The sncov contributors"
+keywords:
+  - "Type Ia supernova"
+  - "distance modulus"
+  - "covariance matrix"
+  - "SALT3"
+  - "MLCS2k2"

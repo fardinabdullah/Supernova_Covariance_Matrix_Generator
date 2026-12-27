@@ -2,6 +2,7 @@
 
 Nothing in the guide is typed in by hand except published reference values: if the code
 changes, rebuilding the guide changes its numbers with it."""
+
 from __future__ import annotations
 
 import io
@@ -14,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from sncov.config import Config
-from sncov.cosmo import distance_modulus, dmu_dz, fit_cosmology
+from sncov.cosmo import distance_modulus, dmu_dz
 from sncov.pipeline import run
 from sncov.validation import correlation
 
@@ -40,15 +41,26 @@ def four():
     st = cfg.standardization
     z = t["z"].to_numpy(float)
     f = {
-        "t": t, "raw": raw, "alpha": st.alpha, "beta": st.beta, "M": st.M,
+        "t": t,
+        "raw": raw,
+        "alpha": st.alpha,
+        "beta": st.beta,
+        "M": st.M,
         "stat": {k: np.diag(v).copy() for k, v in cov.stat_components.items()},
         "sys": [(s.name, s.type, [np.asarray(v, float) for v in s.vectors], s.matrix) for s in cov.systematics],
-        "C_stat": cov.cov_stat, "C_sys": cov.cov_sys, "C": cov.cov, "corr": correlation(cov.cov),
-        "eig": np.linalg.eigvalsh(cov.cov), "L": np.linalg.cholesky(cov.cov),
-        "dmudz": dmu_dz(z, cfg.fiducial.H0, cfg.fiducial.Om0), "validation": cov.validation,
-        "names": list(t["name"].astype(str)), "surveys": list(t["survey"].astype(str)),
+        "C_stat": cov.cov_stat,
+        "C_sys": cov.cov_sys,
+        "C": cov.cov,
+        "corr": correlation(cov.cov),
+        "eig": np.linalg.eigvalsh(cov.cov),
+        "L": np.linalg.cholesky(cov.cov),
+        "dmudz": dmu_dz(z, cfg.fiducial.H0, cfg.fiducial.Om0),
+        "validation": cov.validation,
+        "names": list(t["name"].astype(str)),
+        "surveys": list(t["survey"].astype(str)),
         "survey_names": {"15": "PS1", "1": "SDSS", "4": "SNLS"},
-        "log": res.log, "fiducial": cfg.fiducial,
+        "log": res.log,
+        "fiducial": cfg.fiducial,
     }
     return f
 
@@ -57,8 +69,15 @@ def demo_a():
     """Level A: the demo light curves, fitted with SALT3."""
     res = _run([DEMO / "A_raw_lightcurves.csv"])
     raw = pd.read_csv(DEMO / "A_raw_lightcurves.csv")
-    return {"res": res, "raw": raw, "fits": res.lc_fits.reset_index(drop=True), "table": res.covariance.table,
-            "cosmo": res.cosmology, "removed": res.removed, "val": res.covariance.validation}
+    return {
+        "res": res,
+        "raw": raw,
+        "fits": res.lc_fits.reset_index(drop=True),
+        "table": res.covariance.table,
+        "cosmo": res.cosmology,
+        "removed": res.removed,
+        "val": res.covariance.validation,
+    }
 
 
 def demo_b():
@@ -82,10 +101,24 @@ def demo_b():
     scan = np.array([chi2_profile(o) for o in grid])
     sig = np.sqrt(np.diag(C))
     r = fit.residuals
-    return {"res": res, "cfg": cfg, "t": t, "C": C, "fit": fit, "grid": grid, "scan": scan,
-            "pulls": r / sig, "sig": sig, "budget": cov.error_budget(), "val": cov.validation,
-            "removed": res.removed, "systematics": cov.systematics, "notes": cov.notes,
-            "dup": cov.duplicates, "timings": res.timings}
+    return {
+        "res": res,
+        "cfg": cfg,
+        "t": t,
+        "C": C,
+        "fit": fit,
+        "grid": grid,
+        "scan": scan,
+        "pulls": r / sig,
+        "sig": sig,
+        "budget": cov.error_budget(),
+        "val": cov.validation,
+        "removed": res.removed,
+        "systematics": cov.systematics,
+        "notes": cov.notes,
+        "dup": cov.duplicates,
+        "timings": res.timings,
+    }
 
 
 def demo_c():
@@ -107,8 +140,17 @@ def three_sn_fit():
     lo = brentq(lambda o: chi2(o) - b.fun - 1, 0.01, b.x)
     hi = brentq(lambda o: chi2(o) - b.fun - 1, b.x, 0.99)
     rows = {om: (distance_modulus(z, None, 70.0, om), chi2(om)) for om in (0.2, 0.3, 0.349, 0.4, 0.5)}
-    return {"z": z, "mu": mu, "s": s, "best": float(b.x), "chi2": float(b.fun), "lo": lo, "hi": hi,
-            "rows": rows, "line_best": distance_modulus(z, None, 70.0, b.x)}
+    return {
+        "z": z,
+        "mu": mu,
+        "s": s,
+        "best": float(b.x),
+        "chi2": float(b.fun),
+        "lo": lo,
+        "hi": hi,
+        "rows": rows,
+        "line_best": distance_modulus(z, None, 70.0, b.x),
+    }
 
 
 def collect():

@@ -23,6 +23,7 @@ eta_derivatives  per-SN 1-sigma shifts of (mB, x1, c), array (N, 3, K) in an .np
 alpha_beta_blocks  six N x N blocks of the (mB, x1, c) covariance as published by JLA
              (files: {v0, va, vb, v0a, v0b, vab}), combined for the current alpha, beta
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -43,8 +44,14 @@ AB_KEYS = ("v0", "va", "vb", "v0a", "v0b", "vab")
 def combine_ab(blocks: Dict[str, np.ndarray], alpha: float, beta: float) -> np.ndarray:
     """C_mu = V0 + a^2 Va + b^2 Vb + 2a V0a - 2b V0b - 2ab Vab   (Betoule+2014, JLA)."""
     g = lambda k: blocks.get(k, 0.0)
-    return (g("v0") + alpha ** 2 * g("va") + beta ** 2 * g("vb") + 2 * alpha * g("v0a")
-            - 2 * beta * g("v0b") - 2 * alpha * beta * g("vab"))
+    return (
+        g("v0")
+        + alpha**2 * g("va")
+        + beta**2 * g("vb")
+        + 2 * alpha * g("v0a")
+        - 2 * beta * g("v0b")
+        - 2 * alpha * beta * g("vab")
+    )
 
 
 @dataclass
@@ -59,7 +66,7 @@ class SystematicResult:
     # the same shifts in (mB, x1, c), one (N, 3) array per vector, for systematics that act on the
     # light-curve parameters; None for shifts of mu itself.  Used to rebuild C for other alpha, beta.
     eta_vectors: Optional[List[np.ndarray]] = None
-    alpha_beta_shift: bool = False      # a shift of alpha or beta: replaced by fitting them
+    alpha_beta_shift: bool = False  # a shift of alpha or beta: replaced by fitting them
     # JLA-style blocks {v0, va, vb, v0a, v0b, vab}: C = V0 + a^2 Va + b^2 Vb + 2a V0a - 2b V0b - 2ab Vab
     ab_blocks: Optional[Dict[str, np.ndarray]] = None
 
@@ -72,26 +79,35 @@ class SystematicResult:
 
 
 def _skip(spec, why) -> SystematicResult:
-    return SystematicResult(spec.get("name", spec.get("type", "?")), spec.get("type", "?"), None,
-                            applied=False, note=why, doc=spec.get("doc", ""))
+    return SystematicResult(
+        spec.get("name", spec.get("type", "?")),
+        spec.get("type", "?"),
+        None,
+        applied=False,
+        note=why,
+        doc=spec.get("doc", ""),
+    )
 
 
-def _from_vectors(spec, vecs: List[np.ndarray], note: str = "",
-                  eta: Optional[List[np.ndarray]] = None) -> SystematicResult:
+def _from_vectors(
+    spec, vecs: List[np.ndarray], note: str = "", eta: Optional[List[np.ndarray]] = None
+) -> SystematicResult:
     scale = float(spec.get("scale", 1.0))
     n = vecs[0].size
     M = np.zeros((n, n))
     for v in vecs:
         v = np.nan_to_num(np.asarray(v, float))
         M += np.outer(v, v)
-    M *= scale ** 2
+    M *= scale**2
     eta = [scale * np.nan_to_num(np.asarray(e, float)) for e in eta] if eta is not None else None
-    return SystematicResult(spec.get("name", spec["type"]), spec["type"], M, vecs,
-                            note=note, doc=spec.get("doc", ""), eta_vectors=eta)
+    return SystematicResult(
+        spec.get("name", spec["type"]), spec["type"], M, vecs, note=note, doc=spec.get("doc", ""), eta_vectors=eta
+    )
 
 
-def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Config,
-             orig_index: Optional[np.ndarray] = None) -> SystematicResult:
+def evaluate(
+    spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Config, orig_index: Optional[np.ndarray] = None
+) -> SystematicResult:
     """Evaluate one systematic definition on the final (post-cut) table."""
     if not spec.get("enabled", True):
         return _skip(spec, "disabled in config")
@@ -105,7 +121,7 @@ def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Conf
         per = spec.get("surveys") or {}
         dmb, dc = float(spec.get("dmb_dzp", 1.0)), float(spec.get("dc_dzp", 0.0))
         k = dmb - std.beta * dc
-        etaof = lambda v: np.column_stack([dmb * v, np.zeros(n), dc * v])   # shift of (mB, x1, c)
+        etaof = lambda v: np.column_stack([dmb * v, np.zeros(n), dc * v])  # shift of (mB, x1, c)
         if spec.get("per_survey", True) and "survey" in df.columns:
             surv = df["survey"].astype(str).to_numpy()
             vecs, etas = [], []
@@ -125,10 +141,13 @@ def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Conf
     if t == "mwebv":
         if "mwebv" not in df.columns:
             return _skip(spec, "no MWEBV column")
-        frac = float(spec.get("fraction", 0.05)); RB = float(spec.get("R_B", 4.1))
+        frac = float(spec.get("fraction", 0.05))
+        RB = float(spec.get("R_B", 4.1))
         ebv = df["mwebv"].to_numpy(float)
         # under-corrected extinction: mB fainter by R_B dE, colour redder by dE
         d = frac * np.nan_to_num(ebv)
+        if "dmu_debv" in df.columns:  # direct method: shift of mu found by refitting each light curve
+            return _from_vectors(spec, [d * df["dmu_debv"].to_numpy(float)], "from refitted light curves")
         return _from_vectors(spec, [d * (RB - std.beta)], eta=[np.column_stack([RB * d, np.zeros(n), d])])
 
     if t == "biascor":
@@ -163,7 +182,8 @@ def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Conf
         return _skip(spec, f"unknown parameter '{par}'")
 
     if t == "column":
-        col = spec.get("column"); shifted = spec.get("shifted_mu_column")
+        col = spec.get("column")
+        shifted = spec.get("shifted_mu_column")
         if col and col in df.columns:
             return _from_vectors(spec, [df[col].to_numpy(float)])
         if shifted and shifted in df.columns:
@@ -180,8 +200,11 @@ def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Conf
         if not path:
             return _skip(spec, "no 'file' given")
         with np.load(path, allow_pickle=False) as z:
-            key = spec.get("key") or next((k for k in ("d_eta", "d_mBx1c", "d_mBx1c_dcalib") if k in z), None) \
+            key = (
+                spec.get("key")
+                or next((k for k in ("d_eta", "d_mBx1c", "d_mBx1c_dcalib") if k in z), None)
                 or next(k for k in z.keys() if z[k].ndim == 3)
+            )
             D = np.asarray(z[key], float)
             names_k = [str(x) for x in z["names"]] if "names" in z else []
         if D.ndim != 3 or D.shape[1] != 3:
@@ -192,20 +215,26 @@ def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Conf
             D = D[orig_index]
         if D.shape[0] != n:
             return _skip(spec, f"derivatives cover {D.shape[0]} SNe, data has {n}")
-        Mk = D[:, 0, :] + std.alpha * D[:, 1, :] - std.beta * D[:, 2, :]      # (N, K): Delta mu per systematic
+        Mk = D[:, 0, :] + std.alpha * D[:, 1, :] - std.beta * D[:, 2, :]  # (N, K): Delta mu per systematic
         keep = np.any(Mk != 0, axis=0)
         Mk = Mk[:, keep]
         scale = float(spec.get("scale", 1.0))
-        M = (scale ** 2) * (Mk @ Mk.T)
+        M = (scale**2) * (Mk @ Mk.T)
         Dk = D[:, :, keep]
-        return SystematicResult(spec.get("name", "eta_derivatives"), t, M, [Mk[:, j] for j in range(Mk.shape[1])],
-                                eta_vectors=[scale * Dk[:, :, j] for j in range(Dk.shape[2])],
-                                note=f"{Mk.shape[1]} systematics from {Path(path).name}"
-                                     + (f" (e.g. {', '.join(np.array(names_k)[keep][:4])} ...)" if names_k else ""),
-                                doc=spec.get("doc", ""))
+        return SystematicResult(
+            spec.get("name", "eta_derivatives"),
+            t,
+            M,
+            [Mk[:, j] for j in range(Mk.shape[1])],
+            eta_vectors=[scale * Dk[:, :, j] for j in range(Dk.shape[2])],
+            note=f"{Mk.shape[1]} systematics from {Path(path).name}"
+            + (f" (e.g. {', '.join(np.array(names_k)[keep][:4])} ...)" if names_k else ""),
+            doc=spec.get("doc", ""),
+        )
 
     if t == "alpha_beta_blocks":
         from .readers import LoadedMatrix, load
+
         if level is not DataLevel.SALT:
             return _skip(spec, "alpha/beta blocks need SALT parameters (level B)")
         fl = spec.get("files") or {}
@@ -226,11 +255,19 @@ def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Conf
             blocks[k] = M * float(spec.get("scale", 1.0)) ** 2
         if not blocks:
             return _skip(spec, "no files given (keys v0, va, vb, v0a, v0b, vab)")
-        return SystematicResult(spec.get("name", "alpha_beta_blocks"), t, combine_ab(blocks, std.alpha, std.beta), [],
-                                note=f"blocks {', '.join(blocks)}", doc=spec.get("doc", ""), ab_blocks=blocks)
+        return SystematicResult(
+            spec.get("name", "alpha_beta_blocks"),
+            t,
+            combine_ab(blocks, std.alpha, std.beta),
+            [],
+            note=f"blocks {', '.join(blocks)}",
+            doc=spec.get("doc", ""),
+            ab_blocks=blocks,
+        )
 
     if t == "matrix":
         from .readers import LoadedMatrix, load
+
         path = spec.get("file")
         mats = [m for m in load(path) if isinstance(m, LoadedMatrix)] if path else []
         if not mats:
@@ -243,11 +280,57 @@ def evaluate(spec: Dict[str, Any], df: pd.DataFrame, level: DataLevel, cfg: Conf
         if M.shape != (n, n):
             return _skip(spec, f"matrix shape {M.shape} does not match N={n}")
         M = M * float(spec.get("scale", 1.0)) ** 2
-        return SystematicResult(spec.get("name", "matrix"), "matrix", M, [], note=str(path),
-                                doc=spec.get("doc", ""))
+        return SystematicResult(spec.get("name", "matrix"), "matrix", M, [], note=str(path), doc=spec.get("doc", ""))
 
     return _skip(spec, f"unknown systematic type '{t}'")
 
 
-def evaluate_all(df, level, cfg, orig_index=None) -> List[SystematicResult]:
-    return [evaluate(s, df, level, cfg, orig_index) for s in cfg.systematics]
+def published_errors(cfg: Config) -> List[Dict[str, Any]]:
+    """``alpha_err`` and ``beta_err`` of the settings, written as systematics.
+
+    An error of a published alpha or beta moves every supernova together (by x1_i sigma_alpha and
+    -c_i sigma_beta), so it belongs to the shared part of the matrix."""
+    std = cfg.standardization
+    return [
+        {
+            "name": f"{par}_error",
+            "type": "parameter",
+            "parameter": par,
+            "sigma": getattr(std, f"{par}_err"),
+            "doc": f"Error of the published {par}, shared by all supernovae",
+        }
+        for par in ("alpha", "beta")
+        if getattr(std, f"{par}_err") > 0
+    ]
+
+
+def evaluate_all(
+    df: pd.DataFrame,
+    level: DataLevel,
+    cfg: Config,
+    orig_index: Optional[np.ndarray] = None,
+    alpha_beta_fitted: bool = False,
+) -> List[SystematicResult]:
+    """Evaluate every systematic of the configuration.
+
+    ``alpha_beta_fitted`` says that alpha and beta were fitted to these same supernovae.  Their error is then
+    not added: the fit error is made of the same measurement errors that are already in the matrix, so adding
+    it would count them twice (docs/METHOD.md, section 8.2; tests/test_monte_carlo.py)."""
+    out = []
+    for spec in list(cfg.systematics) + published_errors(cfg):
+        if (
+            alpha_beta_fitted
+            and spec.get("enabled", True)
+            and spec.get("type") == "parameter"
+            and spec.get("parameter") in ("alpha", "beta")
+        ):
+            out.append(
+                _skip(
+                    spec,
+                    f"not added: {spec['parameter']} is fitted to these supernovae, so its error "
+                    "comes from errors that are already in the matrix",
+                )
+            )
+        else:
+            out.append(evaluate(spec, df, level, cfg, orig_index))
+    return out

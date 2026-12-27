@@ -1,4 +1,5 @@
 """Figures for the visual guide (Matplotlib). All data come from facts.collect()."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,19 +7,34 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch  # noqa: E402
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
-from sncov.cosmo import distance_modulus  # noqa: E402
+from sncov.cosmo import distance_modulus
 
 OUT = Path(__file__).resolve().parent / "fig"
 BLUE, ORANGE, GREEN, RED, PURPLE, GREY = "#1f5fa8", "#d9822b", "#1b8a5a", "#c0392b", "#6b3fa0", "#5b6573"
-LIGHT = {"blue": "#e8f0fa", "orange": "#fbeedd", "green": "#e6f4ec", "red": "#fbe9e7", "purple": "#f1ebf8",
-         "grey": "#f1f3f5"}
-plt.rcParams.update({"font.family": "Calibri", "font.size": 11, "axes.spines.top": False,
-                     "axes.spines.right": False, "axes.titleweight": "bold", "axes.titlesize": 12,
-                     "savefig.dpi": 200, "savefig.bbox": "tight"})
+LIGHT = {
+    "blue": "#e8f0fa",
+    "orange": "#fbeedd",
+    "green": "#e6f4ec",
+    "red": "#fbe9e7",
+    "purple": "#f1ebf8",
+    "grey": "#f1f3f5",
+}
+plt.rcParams.update(
+    {
+        "font.family": "Calibri",
+        "font.size": 11,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.titleweight": "bold",
+        "axes.titlesize": 12,
+        "savefig.dpi": 200,
+        "savefig.bbox": "tight",
+    }
+)
 
 
 def _save(fig, name):
@@ -32,8 +48,16 @@ def _save(fig, name):
 # ------------------------------------------------------------------ diagrams
 def _box(ax, x, y, w, h, text, fc, ec, size=10.5, bold=False):
     ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.02,rounding_size=0.06", fc=fc, ec=ec, lw=1.4))
-    ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=size,
-            fontweight="bold" if bold else "normal", wrap=True)
+    ax.text(
+        x + w / 2,
+        y + h / 2,
+        text,
+        ha="center",
+        va="center",
+        fontsize=size,
+        fontweight="bold" if bold else "normal",
+        wrap=True,
+    )
 
 
 def _arrow(ax, x1, y1, x2, y2, color=GREY):
@@ -53,29 +77,56 @@ def flow_overview():
     _arrow(ax, 2.4, 3.45, 3.0, 3.3, GREEN)
     _box(ax, 3.0, 1.1, 2.0, 1.0, "keep μ and its\nquoted error", "white", ORANGE)
     _arrow(ax, 2.4, 1.65, 3.0, 1.6, ORANGE)
-    _box(ax, 5.6, 1.6, 2.2, 2.9, "build the matrix\n\nC = C_stat + C_sys\n\nstatistical: each SN's\nown errors\nsystematic: errors\nshared by many SNe",
-         LIGHT["purple"], PURPLE, 10)
+    _box(
+        ax,
+        5.6,
+        1.6,
+        2.2,
+        2.9,
+        "build the matrix\n\nC = C_stat + C_sys\n\nstatistical: each SN's\nown errors\nsystematic: errors\nshared by many SNe",
+        LIGHT["purple"],
+        PURPLE,
+        10,
+    )
     _arrow(ax, 5.0, 3.25, 5.6, 3.25, GREEN)
     _arrow(ax, 5.0, 1.6, 5.6, 2.1, ORANGE)
     _box(ax, 8.4, 3.55, 2.4, 0.95, "validate\n(5 checks, repair if needed)", "white", PURPLE, 10)
     _box(ax, 8.4, 2.35, 2.4, 0.95, "consistency check\nχ²/dof ≈ 1 ?", "white", PURPLE, 10)
-    _box(ax, 8.4, 0.6, 2.4, 1.5, "RESULTS\ndistances μ (N)\nmatrix C (N × N)\nreport, tables, provenance", LIGHT["grey"], GREY, 10)
+    _box(
+        ax,
+        8.4,
+        0.6,
+        2.4,
+        1.5,
+        "RESULTS\ndistances μ (N)\nmatrix C (N × N)\nreport, tables, provenance",
+        LIGHT["grey"],
+        GREY,
+        10,
+    )
     _arrow(ax, 7.8, 3.6, 8.4, 4.0, PURPLE)
     _arrow(ax, 9.6, 3.55, 9.6, 3.3, PURPLE)
     _arrow(ax, 9.6, 2.35, 9.6, 2.1, PURPLE)
-    ax.text(5.5, 6.0, "Every level ends at the same place: one table of distances and one covariance matrix",
-            ha="center", fontsize=12, fontweight="bold", color=GREY)
+    ax.text(
+        5.5,
+        6.0,
+        "Every level ends at the same place: one table of distances and one covariance matrix",
+        ha="center",
+        fontsize=12,
+        fontweight="bold",
+        color=GREY,
+    )
     return _save(fig, "flow_overview")
 
 
 def candle():
     fig, ax = plt.subplots(figsize=(8, 3.3))
     d = np.linspace(1, 10, 200)
-    ax.plot(d, 100 / d ** 2, color=BLUE, lw=2.2)
+    ax.plot(d, 100 / d**2, color=BLUE, lw=2.2)
     for x in (2, 4, 8):
-        ax.plot(x, 100 / x ** 2, "o", color=ORANGE, ms=9)
-        ax.annotate(f"{x}× farther\n→ {100 / x ** 2:.0f}% as bright", (x, 100 / x ** 2), (x + 0.25, 100 / x ** 2 + 12),
-                    fontsize=9.5)
+        ax.plot(x, 100 / x**2, "o", color=ORANGE, ms=9)
+        ax.annotate(
+            f"{x}× farther\n→ {100 / x**2:.0f}% as bright", (x, 100 / x**2), (x + 0.25, 100 / x**2 + 12), fontsize=9.5
+        )
     ax.set_xlabel("distance (in units of the nearest lamp)")
     ax.set_ylabel("brightness seen (%)")
     ax.set_title("A lamp of known power: the dimmer it looks, the farther it is (brightness falls as 1/distance²)")
@@ -91,6 +142,7 @@ def lightcurve(A):
     cols = {"sdssg": GREEN, "sdssr": RED, "sdssi": PURPLE}
     try:
         import sncosmo
+
         model = sncosmo.Model(source="salt3")
         # the reported x0 is on the SNANA scale (×10^(0.4·0.27)); undo that to draw the sncosmo model
         model.set(z=fit["z"], t0=fit["t0"], x0=fit["x0"] / 10 ** (0.4 * 0.27), x1=fit["x1"], c=fit["c"])
@@ -113,9 +165,10 @@ def lightcurve(A):
 
 def stretch_colour():
     import sncosmo
+
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
     t = np.linspace(-15, 45, 300)
-    for x1, c, col in ((-2, BLUE, BLUE), (0, GREY, GREY), (2, ORANGE, ORANGE)):
+    for x1, col in ((-2, BLUE), (0, GREY), (2, ORANGE)):
         m = sncosmo.Model(source="salt3")
         m.set(z=0.05, t0=0, x0=1e-3, x1=x1, c=0)
         f = m.bandflux("bessellb", t, zp=27.5, zpsys="ab")
@@ -165,11 +218,17 @@ def tripp_waterfall(f):
     fig.suptitle(f"Tripp relation for the real supernova {f['names'][0]}", fontweight="bold")
     return _save(fig, "tripp")
 
+
 def lc_terms(f):
     t, i, a, b = f["t"], 0, f["alpha"], f["beta"]
-    terms = [("σ²(m_B)", t["mb_err"][i] ** 2), ("α²σ²(x1)", a ** 2 * t["x1_err"][i] ** 2),
-             ("β²σ²(c)", b ** 2 * t["c_err"][i] ** 2), ("+2α·cov(m_B,x1)", 2 * a * t["cov_mb_x1"][i]),
-             ("−2β·cov(m_B,c)", -2 * b * t["cov_mb_c"][i]), ("−2αβ·cov(x1,c)", -2 * a * b * t["cov_x1_c"][i])]
+    terms = [
+        ("σ²(m_B)", t["mb_err"][i] ** 2),
+        ("α²σ²(x1)", a**2 * t["x1_err"][i] ** 2),
+        ("β²σ²(c)", b**2 * t["c_err"][i] ** 2),
+        ("+2α·cov(m_B,x1)", 2 * a * t["cov_mb_x1"][i]),
+        ("−2β·cov(m_B,c)", -2 * b * t["cov_mb_c"][i]),
+        ("−2αβ·cov(x1,c)", -2 * a * b * t["cov_x1_c"][i]),
+    ]
     total = sum(v for _, v in terms)
     fig, ax = plt.subplots(figsize=(9, 3.6))
     ys = [v for _, v in terms] + [total]
@@ -186,12 +245,15 @@ def lc_terms(f):
 
 
 def stat_stack(f):
-    names = [f"{n}\n({f['survey_names'].get(s, s)}, z={z:.3f})" for n, s, z in zip(f["names"], f["surveys"], f["t"]["z"])]
+    names = [
+        f"{n}\n({f['survey_names'].get(s, s)}, z={z:.3f})"
+        for n, s, z in zip(f["names"], f["surveys"], f["t"]["z"], strict=True)
+    ]
     comps = list(f["stat"].items())
     cols = [BLUE, GREY, GREEN, ORANGE, PURPLE, RED]
     fig, ax = plt.subplots(figsize=(9, 4))
     bottom = np.zeros(len(names))
-    for (k, v), c in zip(comps, cols):
+    for (k, v), c in zip(comps, cols[: len(comps)], strict=True):
         ax.bar(range(len(names)), v, bottom=bottom, color=c, label=k.replace("_", " "), width=0.6)
         bottom += v
     for k, v in enumerate(bottom):
@@ -209,8 +271,15 @@ def _annot_heat(ax, M, labels, fmt="{:.2e}", cmap="Blues", vmin=None, vmax=None,
     for i in range(M.shape[0]):
         for j in range(M.shape[1]):
             v = M[i, j]
-            ax.text(j, i, fmt.format(v), ha="center", va="center", fontsize=8.5,
-                    color="white" if abs(v) > 0.6 * (vmax if vmax else np.abs(M).max()) else "black")
+            ax.text(
+                j,
+                i,
+                fmt.format(v),
+                ha="center",
+                va="center",
+                fontsize=8.5,
+                color="white" if abs(v) > 0.6 * (vmax if vmax else np.abs(M).max()) else "black",
+            )
     ax.set_xticks(range(len(labels)), labels, fontsize=9, rotation=30)
     ax.set_yticks(range(len(labels)), labels, fontsize=9)
     ax.set_title(title, fontsize=11)
@@ -223,8 +292,9 @@ def sys_vectors(f):
     sys = [(n, v) for n, _, vecs, _ in f["sys"] for v in vecs[:1]]
     # calibration has one vector per survey: show the total shift each SN gets from its own survey
     calib = next(s for s in f["sys"] if s[0] == "calibration")
-    rows = [("calibration\n(own survey)", np.sum(calib[2], axis=0))] + \
-           [(n.replace("_", " "), v) for n, _, vecs, _ in f["sys"] if n != "calibration" for v in vecs]
+    rows = [("calibration\n(own survey)", np.sum(calib[2], axis=0))] + [
+        (n.replace("_", " "), v) for n, _, vecs, _ in f["sys"] if n != "calibration" for v in vecs
+    ]
     w = 0.8 / len(names)
     cols = [BLUE, GREEN, ORANGE, PURPLE]
     for k, n in enumerate(names):
@@ -243,8 +313,16 @@ def assembly(f):
     fig, axes = plt.subplots(1, 3, figsize=(13, 4.3))
     vmax = f["C"].max()
     _annot_heat(axes[0], f["C_stat"], lab, "{:.5f}", vmax=vmax, title="C_stat (own errors)")
-    _annot_heat(axes[1], f["C_sys"] * 1e6, lab, "{:.1f}", cmap="RdBu_r", vmin=-200, vmax=200,
-                title="C_sys × 10⁻⁶ (shared errors)")
+    _annot_heat(
+        axes[1],
+        f["C_sys"] * 1e6,
+        lab,
+        "{:.1f}",
+        cmap="RdBu_r",
+        vmin=-200,
+        vmax=200,
+        title="C_sys × 10⁻⁶ (shared errors)",
+    )
     _annot_heat(axes[2], f["C"], lab, "{:.6f}", vmax=vmax, title="C = C_stat + C_sys")
     fig.text(0.355, 0.5, "+", fontsize=26, ha="center", va="center")
     fig.text(0.66, 0.5, "=", fontsize=26, ha="center", va="center")
@@ -253,8 +331,9 @@ def assembly(f):
 
 def correlation_fig(f):
     fig, ax = plt.subplots(figsize=(5.2, 4.4))
-    im = _annot_heat(ax, f["corr"], f["names"], "{:.4f}", cmap="RdBu_r", vmin=-1, vmax=1,
-                     title="Correlation ρ = C_ij / (σ_i σ_j)")
+    im = _annot_heat(
+        ax, f["corr"], f["names"], "{:.4f}", cmap="RdBu_r", vmin=-1, vmax=1, title="Correlation ρ = C_ij / (σ_i σ_j)"
+    )
     fig.colorbar(im, ax=ax, shrink=0.8)
     return _save(fig, "correlation4")
 
@@ -262,27 +341,46 @@ def correlation_fig(f):
 def validation_flow():
     fig, ax = plt.subplots(figsize=(11, 3.3))
     ax.set_xlim(0, 11), ax.set_ylim(0, 3.3), ax.axis("off")
-    steps = ["V1 finite\nno blanks or ∞", "V2 symmetric\nC_ij = C_ji", "V3 positive\ndiagonal",
-             "V4 positive-\ndefinite\n(eigenvalues > 0)", "V5 Cholesky\nC = L Lᵀ works"]
+    steps = [
+        "V1 finite\nno blanks or ∞",
+        "V2 symmetric\nC_ij = C_ji",
+        "V3 positive\ndiagonal",
+        "V4 positive-\ndefinite\n(eigenvalues > 0)",
+        "V5 Cholesky\nC = L Lᵀ works",
+    ]
     for k, s in enumerate(steps):
         x = 0.15 + k * 2.0
         _box(ax, x, 1.7, 1.7, 1.3, s, LIGHT["green"], GREEN, 10)
         if k:
             _arrow(ax, x - 0.3, 2.35, x, 2.35, GREEN)
-    _box(ax, 3.0, 0.1, 5.0, 1.0, "any check fails → nearest valid matrix (Higham repair),\nchange reported; "
-                                 "all pass → Validation passed", LIGHT["grey"], GREY, 10)
+    _box(
+        ax,
+        3.0,
+        0.1,
+        5.0,
+        1.0,
+        "any check fails → nearest valid matrix (Higham repair),\nchange reported; all pass → Validation passed",
+        LIGHT["grey"],
+        GREY,
+        10,
+    )
     return _save(fig, "validation_flow")
 
 
 def combos():
     """Error² of SN1, SN2, sum, difference and the ⅔ mix for a good and a broken 2×2 matrix."""
+
     def var(C, a, b):
         return a * a * C[0, 0] + b * b * C[1, 1] + 2 * a * b * C[0, 1]
+
     good = np.array([[0.04, 0.01], [0.01, 0.09]])
     bad = np.array([[0.04, 0.07], [0.07, 0.09]])
     mixes = [("SN1", 1, 0), ("SN2", 0, 1), ("SN1 + SN2", 1, 1), ("SN1 − SN2", 1, -1), ("SN1 − ⅔·SN2", 1, -2 / 3)]
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True)
-    for ax, C, title in ((axes[0], good, "good matrix (shared = 0.01)"), (axes[1], bad, "impossible matrix (shared = 0.07)")):
+    for ax, C, title in (
+        (axes[0], good, "good matrix (shared = 0.01)"),
+        (axes[1], bad, "impossible matrix (shared = 0.07)"),
+    ):
         v = [var(C, a, b) for _, a, b in mixes]
         ax.bar(range(len(v)), v, color=[GREEN if x > 0 else RED for x in v], width=0.6)
         for k, x in enumerate(v):
@@ -305,8 +403,9 @@ def cholesky_pieces():
             w = L[i, j] ** 2
             ax.barh(i, w, left=left, color=cols[j], height=0.55, edgecolor="white")
             if w > 0.008:
-                ax.text(left + w / 2, i, f"{L[i, j]:.2f}² = {w:.4f}", ha="center", va="center", fontsize=9,
-                        color="white")
+                ax.text(
+                    left + w / 2, i, f"{L[i, j]:.2f}² = {w:.4f}", ha="center", va="center", fontsize=9, color="white"
+                )
             left += w
         ax.text(left + 0.001, i, f"  total {C[i, i]}", va="center", fontsize=9.5)
     ax.set_yticks(range(3), ["SN1", "SN2", "SN3"])
@@ -380,8 +479,14 @@ def chi2_scan(B):
     ax.axhline(s.min() + 1, color=ORANGE, ls="--", lw=1.2)
     ax.axvspan(best - err, best + err, color=LIGHT["orange"])
     ax.axvline(best, color=PURPLE, lw=1.2)
-    ax.text(best, s.min() + 24, f"minimum: Ωm = {best:.3f}\nχ² = {fit.chi2:.1f}", fontsize=10, ha="center",
-            bbox=dict(fc="white", ec="none", alpha=0.9))
+    ax.text(
+        best,
+        s.min() + 24,
+        f"minimum: Ωm = {best:.3f}\nχ² = {fit.chi2:.1f}",
+        fontsize=10,
+        ha="center",
+        bbox=dict(fc="white", ec="none", alpha=0.9),
+    )
     ax.text(g[2], s.min() + 1.8, "χ²(min) + 1  → the ± range", color=ORANGE, fontsize=9.5)
     ax.set_xlabel("Ωm tried")
     ax.set_ylabel("χ² (best dM for each Ωm)")
@@ -395,7 +500,7 @@ def pulls(B):
     fig, ax = plt.subplots(figsize=(8, 3.4))
     ax.hist(p, bins=np.linspace(-4, 4, 33), density=True, color=LIGHT["blue"], edgecolor=BLUE)
     x = np.linspace(-4, 4, 300)
-    ax.plot(x, np.exp(-x ** 2 / 2) / np.sqrt(2 * np.pi), color=ORANGE, lw=2, label="expected if errors are honest")
+    ax.plot(x, np.exp(-(x**2) / 2) / np.sqrt(2 * np.pi), color=ORANGE, lw=2, label="expected if errors are honest")
     inside = np.mean(np.abs(p) < 1) * 100
     ax.set_xlabel("pull = (dot − line) ÷ error")
     ax.set_ylabel("share of supernovae")
@@ -407,8 +512,11 @@ def pulls(B):
 def budget(B):
     b = B["budget"].sort_values("rms_sigma_mag")
     fig, ax = plt.subplots(figsize=(8, 3.4))
-    ax.barh(b["component"].str.replace("_", " "), b["rms_sigma_mag"],
-            color=[BLUE if k == "statistical" else ORANGE for k in b["kind"]])
+    ax.barh(
+        b["component"].str.replace("_", " "),
+        b["rms_sigma_mag"],
+        color=[BLUE if k == "statistical" else ORANGE for k in b["kind"]],
+    )
     for y, v in enumerate(b["rms_sigma_mag"]):
         ax.text(v + 0.001, y, f"{v:.4f}", va="center", fontsize=9)
     ax.set_xlabel("typical (RMS) contribution to σμ (mag)")
@@ -447,12 +555,26 @@ def merge_blocks():
 
 def make_all(F):
     out = {
-        "flow": flow_overview(), "candle": candle(), "lightcurve": lightcurve(F["A"]),
-        "stretch": stretch_colour(), "tripp": tripp_waterfall(F["four"]), "lc_terms": lc_terms(F["four"]),
-        "stat_stack": stat_stack(F["four"]), "sys_vectors": sys_vectors(F["four"]), "assembly": assembly(F["four"]),
-        "corr4": correlation_fig(F["four"]), "validation_flow": validation_flow(), "combos": combos(),
-        "cholesky": cholesky_pieces(), "condition": condition_curve(), "model_lines": model_lines(),
-        "hubble": hubble(F["B"]), "chi2_scan": chi2_scan(F["B"]), "pulls": pulls(F["B"]), "budget": budget(F["B"]),
-        "median": median_fig(F["B"]), "merge": merge_blocks(),
+        "flow": flow_overview(),
+        "candle": candle(),
+        "lightcurve": lightcurve(F["A"]),
+        "stretch": stretch_colour(),
+        "tripp": tripp_waterfall(F["four"]),
+        "lc_terms": lc_terms(F["four"]),
+        "stat_stack": stat_stack(F["four"]),
+        "sys_vectors": sys_vectors(F["four"]),
+        "assembly": assembly(F["four"]),
+        "corr4": correlation_fig(F["four"]),
+        "validation_flow": validation_flow(),
+        "combos": combos(),
+        "cholesky": cholesky_pieces(),
+        "condition": condition_curve(),
+        "model_lines": model_lines(),
+        "hubble": hubble(F["B"]),
+        "chi2_scan": chi2_scan(F["B"]),
+        "pulls": pulls(F["B"]),
+        "budget": budget(F["B"]),
+        "median": median_fig(F["B"]),
+        "merge": merge_blocks(),
     }
     return out

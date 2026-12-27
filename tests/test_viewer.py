@@ -1,4 +1,5 @@
 """Matrix value window (web app + `sncov view`)."""
+
 import numpy as np
 import pytest
 
@@ -22,7 +23,7 @@ def test_window_values_and_labels(C):
 
 def test_off_diagonal_block_and_clamping(C):
     names = list(map(str, range(25)))
-    W = matrix_window(C, names, 0, 20, 10)          # column start clamped to 15
+    W = matrix_window(C, names, 0, 20, 10)  # column start clamped to 15
     np.testing.assert_array_equal(W.to_numpy(), C[0:10, 15:25])
     assert W.attrs["col_range"] == (15, 24)
     assert matrix_window(C, names, 0, 0, 50).shape == (MAX_WINDOW, MAX_WINDOW)
@@ -36,7 +37,7 @@ def test_correlation_window(C):
 
 
 def test_window_follows_redshift_order(C):
-    z = np.linspace(1, 0, 25)                       # reverse order
+    z = np.linspace(1, 0, 25)  # reverse order
     o = order_index(z, 25, "z")
     W = matrix_window(C, list(map(str, range(25))), 0, 0, 3, order=o)
     np.testing.assert_array_equal(W.to_numpy(), C[np.ix_([24, 23, 22], [24, 23, 22])])

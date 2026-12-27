@@ -11,6 +11,7 @@ calibration system, absolute-magnitude shifts ...).  Each systematic is
 evaluated on the combined table; ones that cannot be evaluated on both samples
 are skipped and reported.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -21,8 +22,9 @@ import pandas as pd
 
 from .config import Config
 from .covariance import CovarianceResult
+from .quality import duplicate_groups
 from .schema import DataLevel
-from .systematics import evaluate
+from .systematics import evaluate, published_errors
 from .validation import ValidationReport, nearest_psd, validate
 
 #: systematic types that can be evaluated from distances alone
@@ -42,8 +44,14 @@ class MergeResult:
     notes: List[str] = field(default_factory=list)
 
 
-def merge(base_table: pd.DataFrame, base_cov: np.ndarray, new: CovarianceResult, cfg: Config,
-          base_label: str = "base", new_label: str = "new") -> MergeResult:
+def merge(
+    base_table: pd.DataFrame,
+    base_cov: np.ndarray,
+    new: CovarianceResult,
+    cfg: Config,
+    base_label: str = "base",
+    new_label: str = "new",
+) -> MergeResult:
     nb, nn = len(base_table), new.n
     if base_cov.shape != (nb, nb):
         raise ValueError(f"base covariance {base_cov.shape} does not match base table ({nb} rows)")
@@ -54,21 +62,23 @@ def merge(base_table: pd.DataFrame, base_cov: np.ndarray, new: CovarianceResult,
     nw = new.table.copy()
     nw["sample"] = new_label
 
-    notes: List[str] = []
-    overlaps: List[str] = []
-    if "name" in b.columns and "name" in nw.columns:
-        s = set(b["name"].astype(str).str.lower())
-        overlaps = [n for n in nw["name"].astype(str) if n.lower() in s]
-        if overlaps:
-            notes.append(f"{len(overlaps)} new SN(e) already in the base sample - treated as duplicates "
-                         "only through shared systematics; consider removing them: " + ", ".join(overlaps[:10]))
-
     keep = sorted(set(b.columns) & set(nw.columns) | {"name", "z", "mu", "sample"})
     combined = pd.concat([b.reindex(columns=keep), nw.reindex(columns=keep)], ignore_index=True)
 
+    notes: List[str] = []
+    known = combined if "name" in b.columns and "name" in nw.columns else combined.drop(columns="name")
+    groups = duplicate_groups(known, cfg.duplicates)
+    in_base = set(groups[:nb])
+    overlaps = [str(name) for name, g in zip(combined["name"][nb:], groups[nb:], strict=True) if g in in_base]
+    if overlaps:
+        notes.append(
+            f"{len(overlaps)} new SN(e) already in the base sample - treated as duplicates "
+            "only through shared systematics; consider removing them: " + ", ".join(overlaps[:10])
+        )
+
     X = np.zeros((nb, nn))
     used, skipped = [], []
-    for spec in cfg.systematics:
+    for spec in list(cfg.systematics) + published_errors(cfg):
         if spec.get("type") not in _CROSS_TYPES or not spec.get("enabled", True):
             skipped.append(f"{spec.get('name')}: not a shared/cross-sample systematic")
             continue
@@ -85,8 +95,7 @@ def merge(base_table: pd.DataFrame, base_cov: np.ndarray, new: CovarianceResult,
             v = np.nan_to_num(v)
             Xk += scale * np.outer(v[:nb], v[nb:])
         if not np.any(Xk):
-            skipped.append(f"{r.name}: no shared effect between the two samples "
-                           "(e.g. no common survey labels)")
+            skipped.append(f"{r.name}: no shared effect between the two samples (e.g. no common survey labels)")
             continue
         X += Xk
         used.append(r.name)

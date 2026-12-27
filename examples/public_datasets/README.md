@@ -1,8 +1,9 @@
 # Test the tool with public supernova data
 
 Official download links, the settings file for each dataset (in this folder), and the result you should get.
-In the web app (`sncov app`): upload the data files in **1 · Data**, load the settings file in the sidebar
-(**Load a YAML config**), click **Build covariance matrix**, then open **2 · Results**.
+In the web app (`sncov app`): load the settings file in the side panel (**»**, **Load a YAML config**), upload
+the data files in **1 · Light curves** (parameters and distances under **No raw light curves?**), click
+**Build covariance matrix** and go through the steps.
 
 To download from a GitHub link, open it and save the page under the file name shown (right-click, *Save link as*).
 The links were checked on 5 December 2026. The data belong to the teams named below; please cite their papers.
@@ -11,7 +12,7 @@ The links were checked on 5 December 2026. The data belong to the teams named be
 
 | Data | Files in this repository | Settings | Expected |
 |---|---|---|---|
-| Simulated light curves, SALT parameters, distances | [`demo/`](../../demo) | see [`DEMO_GUIDE.md`](../../demo/DEMO_GUIDE.md) | 8, 401 and 400 supernovae, all valid |
+| Simulated light curves, SALT parameters, distances | [`demo/`](../../demo) | see [`DEMO_GUIDE.md`](../../demo/DEMO_GUIDE.md) | 8 and 110 supernovae from light curves, 401 from parameters, 400 from distances; all valid |
 | Union3 SALT parameters, converted from the [official release](https://github.com/rubind/union3_release) | `external/union3/union3_salt.csv` | `external/union3/union3_config.yaml` | 2087 supernovae, valid, χ²/dof ≈ 1.04 |
 
 ## 2. Download and upload directly

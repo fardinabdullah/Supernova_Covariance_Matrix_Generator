@@ -1,5 +1,3 @@
-import numpy as np
-import pandas as pd
 import pytest
 
 from sncov.simulate import simulate_distance_table, simulate_salt_sample

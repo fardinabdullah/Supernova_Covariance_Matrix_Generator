@@ -5,9 +5,9 @@ A distance needs the standardisation coefficients alpha and beta,
     mu_i = mB_i - M + alpha x1_i - beta c_i + delta_i ,
 
 so a distance covariance C_mu is only valid for the alpha, beta used to build it.
-When alpha and beta are to be *fitted* together with the cosmology, the fit needs
-the covariance of the measured light-curve parameters eta = (mB, x1, c) instead
-and recomputes C_mu for every trial alpha, beta.  Written as six N x N blocks
+To *find* alpha and beta from the same supernovae, the fit needs the covariance of the
+measured light-curve parameters eta = (mB, x1, c) instead and recomputes C_mu for
+every trial alpha, beta.  Written as six N x N blocks
 (the form published by JLA, Betoule et al. 2014):
 
     C_mu(alpha, beta) = V0 + alpha^2 Va + beta^2 Vb + 2 alpha V0a - 2 beta V0b - 2 alpha beta Vab
@@ -22,11 +22,12 @@ Every term of the sncov error model goes into these blocks:
   derivatives): their (mB, x1, c) shifts e_k give e_k e_k^T in the matching blocks;
 * everything that shifts mu directly (intrinsic scatter, lensing, velocities, redshift errors,
   bias-correction errors, redshift and host-mass systematics, supplied N x N matrices) goes into V0;
-* alpha/beta uncertainty systematics are left out: alpha and beta are then fitted instead.
+* errors of alpha and beta (``alpha_err``, ``beta_err``) are left out: here alpha and beta are still free.
 
 At the configured alpha and beta the blocks reproduce the distance covariance exactly
 (checked when the blocks are built and reported in ``max_rel_diff``).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -42,14 +43,15 @@ from .systematics import AB_KEYS, combine_ab
 
 @dataclass
 class EtaCovariance:
-    blocks: Dict[str, np.ndarray]          # v0, va, vb, v0a, v0b, vab  (N x N, mag^2)
-    table: pd.DataFrame                    # name, z, zhel, mb, x1, c, mu_offset (+ calibrator columns)
-    alpha: float                           # values the distance covariance was built with
+    blocks: Dict[str, np.ndarray]  # v0, va, vb, v0a, v0b, vab  (N x N, mag^2)
+    table: pd.DataFrame  # name, z, zhel, mb, x1, c, mu_offset
+    alpha: float  # values the distance covariance was built with
     beta: float
     M: float
-    dropped: List[str] = field(default_factory=list)   # systematics replaced by fitting alpha, beta
-    max_rel_diff: float = 0.0              # |C(alpha, beta) - C_mu| / max|C_mu| at the build values
+    dropped: List[str] = field(default_factory=list)  # systematics replaced by fitting alpha, beta
+    max_rel_diff: float = 0.0  # |C(alpha, beta) - C_mu| / max|C_mu| at the build values
     notes: List[str] = field(default_factory=list)
+    lc_blocks: Optional[np.ndarray] = None  # N x 3 x 3: each SN's (mB, x1, c) covariance from its light curve alone
 
     @property
     def n(self) -> int:
@@ -62,36 +64,72 @@ class EtaCovariance:
     def mu(self, alpha: float, beta: float, M: float) -> np.ndarray:
         """Distances for any alpha, beta, M (host-mass and bias corrections as configured)."""
         t = self.table
-        return (t["mb"].to_numpy(float) - M + alpha * t["x1"].to_numpy(float)
-                - beta * t["c"].to_numpy(float) + t["mu_offset"].to_numpy(float))
+        return (
+            t["mb"].to_numpy(float)
+            - M
+            + alpha * t["x1"].to_numpy(float)
+            - beta * t["c"].to_numpy(float)
+            + t["mu_offset"].to_numpy(float)
+        )
 
-    def correlation(self, index=None) -> np.ndarray:
-        """Correlation matrix of (mB, x1, c) for the chosen SNe (3k x 3k): first all mB, then all x1, then all c."""
+    def covariance(self, index=None) -> np.ndarray:
+        """Covariance matrix of (mB, x1, c) for the chosen SNe (3k x 3k): first all mB, then all x1, then all c."""
         i = np.arange(self.n) if index is None else np.asarray(index)
         g = {k: self.blocks.get(k, np.zeros((self.n, self.n)))[np.ix_(i, i)] for k in AB_KEYS}
-        C = np.block([[g["v0"], g["v0a"], g["v0b"]], [g["v0a"].T, g["va"], g["vab"]],
-                      [g["v0b"].T, g["vab"].T, g["vb"]]])
+        return np.block(
+            [[g["v0"], g["v0a"], g["v0b"]], [g["v0a"].T, g["va"], g["vab"]], [g["v0b"].T, g["vab"].T, g["vb"]]]
+        )
+
+    def correlation(self, index=None) -> np.ndarray:
+        """Correlation matrix of (mB, x1, c), in the same order as :meth:`covariance`."""
+        C = self.covariance(index)
         s = np.sqrt(np.clip(np.diag(C), 0, None))
         with np.errstate(invalid="ignore", divide="ignore"):
             return np.nan_to_num(C / np.outer(s, s))
+
+    def per_supernova(self) -> pd.DataFrame:
+        """One row per supernova: the six numbers of its own 3 x 3 (mB, x1, c) covariance, from its light
+        curve alone (``lc_``) and as it stands in this matrix with every error source (``all_``)."""
+        out = self.table[["name", "z", "mb", "x1", "c"]].copy()
+        entries = (
+            ("var_mb", 0, 0),
+            ("var_x1", 1, 1),
+            ("var_c", 2, 2),
+            ("cov_mb_x1", 0, 1),
+            ("cov_mb_c", 0, 2),
+            ("cov_x1_c", 1, 2),
+        )
+        if self.lc_blocks is not None:
+            for name, p, q in entries:
+                out[f"lc_{name}"] = self.lc_blocks[:, p, q]
+        for (name, _, _), k in zip(entries, AB_KEYS, strict=True):
+            out[f"all_{name}"] = np.diag(self.blocks[k]) if k in self.blocks else 0.0
+        return out
 
     def save(self, path) -> Path:
         """One .npz with the six blocks, the light-curve parameters and the names."""
         path = Path(path)
         t = self.table
-        extra = {c: t[c].to_numpy(float) for c in ("zhel", "is_calibrator", "calibrator_mu", "calibrator_mu_err") if c in t.columns}
-        np.savez_compressed(path, **self.blocks, names=np.array(t["name"].astype(str).tolist(), dtype="U"),
-                            z=t["z"].to_numpy(float), mb=t["mb"].to_numpy(float), x1=t["x1"].to_numpy(float),
-                            c=t["c"].to_numpy(float), mu_offset=t["mu_offset"].to_numpy(float),
-                            built_with=np.array([self.alpha, self.beta, self.M]), **extra)
+        extra = {c: t[c].to_numpy(float) for c in ("zhel",) if c in t.columns}
+        np.savez_compressed(
+            path,
+            **self.blocks,
+            names=np.array(t["name"].astype(str).tolist(), dtype="U"),
+            z=t["z"].to_numpy(float),
+            mb=t["mb"].to_numpy(float),
+            x1=t["x1"].to_numpy(float),
+            c=t["c"].to_numpy(float),
+            mu_offset=t["mu_offset"].to_numpy(float),
+            built_with=np.array([self.alpha, self.beta, self.M]),
+            **extra,
+        )
         return path
 
     @classmethod
     def load(cls, path) -> "EtaCovariance":
         with np.load(path, allow_pickle=False) as d:
             blocks = {k: d[k] for k in AB_KEYS if k in d}
-            cols = {k: d[k] for k in ("names", "z", "zhel", "mb", "x1", "c", "mu_offset", "is_calibrator",
-                                      "calibrator_mu", "calibrator_mu_err") if k in d}
+            cols = {k: d[k] for k in ("names", "z", "zhel", "mb", "x1", "c", "mu_offset") if k in d}
             a, b, M = (float(x) for x in d["built_with"])
         t = pd.DataFrame(cols).rename(columns={"names": "name"})
         return cls(blocks, t, a, b, M)
@@ -104,28 +142,14 @@ def _sym(Y: np.ndarray) -> np.ndarray:
 def _add_eta_outer(V: Dict[str, np.ndarray], vecs: List[np.ndarray]) -> None:
     """Add the (mB, x1, c) shifts e_k (each N x 3) of a systematic as sum_k e_k e_k^T, split into the six
     blocks.  All K shifts are stacked, so each block is one matrix product (N x K)(K x N)."""
-    E = np.stack([np.nan_to_num(np.asarray(e, float)) for e in vecs], axis=2)   # N x 3 x K
+    E = np.stack([np.nan_to_num(np.asarray(e, float)) for e in vecs], axis=2)  # N x 3 x K
     m, x, c = E[:, 0, :], E[:, 1, :], E[:, 2, :]
-    V["v0"] += m @ m.T; V["va"] += x @ x.T; V["vb"] += c @ c.T
-    V["v0a"] += _sym(m @ x.T); V["v0b"] += _sym(m @ c.T); V["vab"] += _sym(x @ c.T)
-
-
-def calibrator_columns(t: pd.DataFrame):
-    """(is_calibrator, calibrator_mu) arrays when the table marks SNe with an independent
-    distance (Pantheon+ IS_CALIBRATOR and CEPH_DIST), else (None, None)."""
-    low = {c.lower(): c for c in t.columns}
-    flag = next((low[k] for k in ("is_calibrator", "iscalibrator", "calibrator") if k in low), None)
-    dist = next((low[k] for k in ("calibrator_mu", "ceph_dist", "mu_ceph", "mu_calibrator", "cepheid_mu")
-                 if k in low), None)
-    if dist is None:
-        return None, None
-    d = pd.to_numeric(t[dist], errors="coerce").to_numpy(float)
-    ok = np.isfinite(d) & (d > 0)
-    if flag is not None:
-        ok &= pd.to_numeric(t[flag], errors="coerce").fillna(0).to_numpy(float) > 0
-    if not ok.any():
-        return None, None
-    return ok, np.where(ok, d, np.nan)
+    V["v0"] += m @ m.T
+    V["va"] += x @ x.T
+    V["vb"] += c @ c.T
+    V["v0a"] += _sym(m @ x.T)
+    V["v0b"] += _sym(m @ c.T)
+    V["vab"] += _sym(x @ c.T)
 
 
 def build_eta_covariance(cov, cfg, eta_cov: Optional[np.ndarray] = None) -> EtaCovariance:
@@ -142,15 +166,20 @@ def build_eta_covariance(cov, cfg, eta_cov: Optional[np.ndarray] = None) -> EtaC
         s = df["err_scale"].to_numpy(float)
     if eta_cov is not None:
         X = eta_cov
+        lc = np.stack([X[3 * i : 3 * i + 3, 3 * i : 3 * i + 3] for i in range(n)])
         S2 = np.sqrt(np.outer(s, s))
-        V["v0"] += X[0::3, 0::3] * S2; V["va"] += X[1::3, 1::3] * S2; V["vb"] += X[2::3, 2::3] * S2
-        V["v0a"] += _sym(X[0::3, 1::3]) * S2; V["v0b"] += _sym(X[0::3, 2::3]) * S2
+        V["v0"] += X[0::3, 0::3] * S2
+        V["va"] += X[1::3, 1::3] * S2
+        V["vb"] += X[2::3, 2::3] * S2
+        V["v0a"] += _sym(X[0::3, 1::3]) * S2
+        V["v0b"] += _sym(X[0::3, 2::3]) * S2
         V["vab"] += _sym(X[1::3, 2::3]) * S2
     else:
         B, _ = repair_blocks(salt_cov_blocks(df))
+        lc = B
         B = B * s[:, None, None]
         idx = np.arange(n)
-        for k, (p, q) in zip(AB_KEYS, ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))):
+        for k, (p, q) in zip(AB_KEYS, ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)), strict=True):
             V[k][idx, idx] += B[:, p, q]
 
     # every other statistical term shifts mu directly
@@ -180,7 +209,9 @@ def build_eta_covariance(cov, cfg, eta_cov: Optional[np.ndarray] = None) -> EtaC
     rec = combine_ab(V, std.alpha, std.beta)
     rel = float(np.max(np.abs(rec - target)) / max(float(np.max(np.abs(target))), 1e-300))
     if cov.repair is not None:
-        notes.append("the distance covariance was repaired to be positive definite; the blocks hold the unrepaired terms")
+        notes.append(
+            "the distance covariance was repaired to be positive definite; the blocks hold the unrepaired terms"
+        )
 
     t = pd.DataFrame({"name": df["name"].astype(str).to_numpy(), "z": df["z"].to_numpy(float)})
     if "zhel" in df.columns:
@@ -188,11 +219,5 @@ def build_eta_covariance(cov, cfg, eta_cov: Optional[np.ndarray] = None) -> EtaC
     for col in ("mb", "x1", "c"):
         t[col] = df[col].to_numpy(float)
     base = df["mb"].to_numpy(float) - std.M + std.alpha * df["x1"].to_numpy(float) - std.beta * df["c"].to_numpy(float)
-    t["mu_offset"] = compute_mu(df, std) - base          # host-mass step and bias correction
-    flag, dist = calibrator_columns(df)
-    if flag is not None:
-        t["is_calibrator"] = flag.astype(float)
-        t["calibrator_mu"] = dist
-        if "calibrator_mu_err" in df.columns:
-            t["calibrator_mu_err"] = pd.to_numeric(df["calibrator_mu_err"], errors="coerce").to_numpy(float)
-    return EtaCovariance(V, t, std.alpha, std.beta, std.M, dropped, rel, notes)
+    t["mu_offset"] = compute_mu(df, std) - base  # host-mass step and bias correction
+    return EtaCovariance(V, t, std.alpha, std.beta, std.M, dropped, rel, notes, lc)

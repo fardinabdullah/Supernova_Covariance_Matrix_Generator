@@ -1,4 +1,5 @@
 """Format detection and column mapping across real-world layouts."""
+
 import gzip
 import zipfile
 
@@ -6,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sncov.readers import LoadedMatrix, LoadedTable, load
+from sncov.readers import FormatError, LoadedMatrix, LoadedTable, load
 from sncov.schema import DataLevel, map_columns
 
 
@@ -17,15 +18,54 @@ def only_table(items):
 
 
 def test_alias_mapping_known_catalogues():
-    pantheon = ["CID", "IDSURVEY", "zHD", "zHDERR", "zCMB", "zHEL", "m_b_corr", "m_b_corr_err_DIAG",
-                "MU_SH0ES", "MU_SH0ES_ERR_DIAG", "x1", "x1ERR", "c", "cERR", "mB", "mBERR", "HOST_LOGMASS",
-                "COV_x1_c", "COV_x1_x0", "COV_c_x0", "RA", "DEC", "MWEBV", "biasCor_m_b"]
+    pantheon = [
+        "CID",
+        "IDSURVEY",
+        "zHD",
+        "zHDERR",
+        "zCMB",
+        "zHEL",
+        "m_b_corr",
+        "m_b_corr_err_DIAG",
+        "MU_SH0ES",
+        "MU_SH0ES_ERR_DIAG",
+        "x1",
+        "x1ERR",
+        "c",
+        "cERR",
+        "mB",
+        "mBERR",
+        "HOST_LOGMASS",
+        "COV_x1_c",
+        "COV_x1_x0",
+        "COV_c_x0",
+        "RA",
+        "DEC",
+        "MWEBV",
+        "biasCor_m_b",
+    ]
     m = map_columns(pantheon)
     inv = {v: k for k, v in m.items()}
     assert inv["z"] == "zHD" and inv["zhel"] == "zHEL" and inv["mu"] == "MU_SH0ES"
     assert inv["mb"] == "mB" and inv["cov_x0_x1"] == "COV_x1_x0" and inv["survey"] == "IDSURVEY"
-    jla = ["name", "zcmb", "zhel", "dz", "mb", "dmb", "x1", "dx1", "color", "dcolor", "3rdvar", "d3rdvar",
-           "cov_m_s", "cov_m_c", "cov_s_c", "set"]
+    jla = [
+        "name",
+        "zcmb",
+        "zhel",
+        "dz",
+        "mb",
+        "dmb",
+        "x1",
+        "dx1",
+        "color",
+        "dcolor",
+        "3rdvar",
+        "d3rdvar",
+        "cov_m_s",
+        "cov_m_c",
+        "cov_s_c",
+        "set",
+    ]
     inv = {v: k for k, v in map_columns(jla).items()}
     assert inv["c"] == "color" and inv["c_err"] == "dcolor" and inv["host_logmass"] == "3rdvar"
     assert inv["cov_mb_x1"] == "cov_m_s" and inv["survey"] == "set"
@@ -50,8 +90,10 @@ def test_jla_style_comment_header(tmp_path, salt_df):
     d = salt_df.head(20)
     lines = ["#name zcmb zhel dz mb dmb x1 dx1 color dcolor 3rdvar d3rdvar cov_m_s cov_m_c cov_s_c set"]
     for _, r in d.iterrows():
-        lines.append(f"{r.CID} {r.zHD} {r.zHEL} 0 {r.mB} {r.mBERR} {r.x1} {r.x1ERR} {r.c} {r.cERR} "
-                     f"10 0.1 {r.COV_mB_x1} {r.COV_mB_c} {r.COV_x1_c} 1")
+        lines.append(
+            f"{r.CID} {r.zHD} {r.zHEL} 0 {r.mB} {r.mBERR} {r.x1} {r.x1ERR} {r.c} {r.cERR} "
+            f"10 0.1 {r.COV_mB_x1} {r.COV_mB_c} {r.COV_x1_c} 1"
+        )
     p.write_text("\n".join(lines))
     t = only_table(load(p))
     assert t.level is DataLevel.SALT and len(t.df) == 20
@@ -60,8 +102,12 @@ def test_jla_style_comment_header(tmp_path, salt_df):
 
 def test_fitres_and_gzip(tmp_path, salt_df):
     d = salt_df.head(30)
-    body = "# comment\nVARNAMES: " + " ".join(d.columns) + "\n" + \
-        "\n".join("SN: " + " ".join(map(str, r)) for r in d.values)
+    body = (
+        "# comment\nVARNAMES: "
+        + " ".join(d.columns)
+        + "\n"
+        + "\n".join("SN: " + " ".join(map(str, r)) for r in d.values)
+    )
     p = tmp_path / "out.FITRES.gz"
     p.write_bytes(gzip.compress(body.encode()))
     t = only_table(load(p))
@@ -77,15 +123,19 @@ def test_union_headerless(tmp_path, dist_df):
 
 def test_prefer_level(tmp_path, salt_df):
     d = salt_df.head(10).copy()
-    d["MU"] = 35.0; d["MUERR"] = 0.1
-    p = tmp_path / "both.csv"; d.to_csv(p, index=False)
+    d["MU"] = 35.0
+    d["MUERR"] = 0.1
+    p = tmp_path / "both.csv"
+    d.to_csv(p, index=False)
     assert only_table(load(p)).level is DataLevel.SALT
     assert only_table(load(p, prefer="C")).level is DataLevel.DISTANCE
 
 
 def test_pantheon_cov_roundtrip(tmp_path):
     from sncov.export import write_cov
-    A = np.random.default_rng(0).normal(size=(7, 7)); C = A @ A.T
+
+    A = np.random.default_rng(0).normal(size=(7, 7))
+    C = A @ A.T
     p = write_cov(tmp_path / "x.cov", C)
     m = load(p)[0]
     assert isinstance(m, LoadedMatrix) and "Pantheon" in m.fmt
@@ -106,6 +156,7 @@ def test_npz_npy_fits(tmp_path, dist_df):
     assert np.allclose(load(tmp_path / "c.npy")[0].matrix, C)
     from astropy.io import fits
     from astropy.table import Table
+
     hdul = fits.HDUList([fits.PrimaryHDU(C), fits.BinTableHDU(Table.from_pandas(dist_df.head(5)))])
     hdul.writeto(tmp_path / "m.fits")
     items = load(tmp_path / "m.fits")
@@ -116,6 +167,7 @@ def test_npz_npy_fits(tmp_path, dist_df):
 @pytest.mark.parametrize("fmt,ext", [("ascii.ecsv", ".ecsv"), ("votable", ".vot"), ("ipac", ".tbl")])
 def test_astropy_formats(tmp_path, dist_df, fmt, ext):
     from astropy.table import Table
+
     p = tmp_path / f"t{ext}"
     Table.from_pandas(dist_df.head(12).drop(columns=["survey"])).write(p, format=fmt)
     t = only_table(load(p))
@@ -137,7 +189,8 @@ END:
 
 
 def test_snana_ascii_lightcurve_and_zip(tmp_path):
-    p = tmp_path / "SN2099abc.DAT"; p.write_text(SNANA_LC)
+    p = tmp_path / "SN2099abc.DAT"
+    p.write_text(SNANA_LC)
     t = only_table(load(p))
     assert t.level is DataLevel.LIGHTCURVE and len(t.lightcurves) == 1
     lc = t.lightcurves[0]
@@ -148,7 +201,7 @@ def test_snana_ascii_lightcurve_and_zip(tmp_path):
         zf.writestr("a/SN1.DAT", SNANA_LC)
         zf.writestr("a/SN2.DAT", SNANA_LC.replace("2099abc", "2099abd"))
     t = only_table(load(z))
-    assert t.level is DataLevel.LIGHTCURVE and [l.name for l in t.lightcurves] == ["2099abc", "2099abd"]
+    assert t.level is DataLevel.LIGHTCURVE and [lc.name for lc in t.lightcurves] == ["2099abc", "2099abd"]
 
 
 def test_zip_skips_snana_release_housekeeping_files(tmp_path):
@@ -167,14 +220,22 @@ def test_zip_slip_rejected(tmp_path):
     z = tmp_path / "evil.zip"
     with zipfile.ZipFile(z, "w") as zf:
         zf.writestr("../../evil.txt", "x")
-    with pytest.raises(Exception):
+    with pytest.raises(FormatError):
         load(z)
 
 
 def test_magnitudes_converted_to_flux(tmp_path):
     p = tmp_path / "lc.csv"
-    pd.DataFrame({"name": ["a"] * 3, "mjd": [1, 2, 3], "filter": ["g", "r", "i"], "mag": [20.0, 21.0, 22.0],
-                  "magerr": [0.05, 0.05, 0.1], "z": 0.1}).to_csv(p, index=False)
+    pd.DataFrame(
+        {
+            "name": ["a"] * 3,
+            "mjd": [1, 2, 3],
+            "filter": ["g", "r", "i"],
+            "mag": [20.0, 21.0, 22.0],
+            "magerr": [0.05, 0.05, 0.1],
+            "z": 0.1,
+        }
+    ).to_csv(p, index=False)
     t = only_table(load(p))
     lc = t.lightcurves[0]
     np.testing.assert_allclose(lc.data["flux"], 10 ** (-0.4 * (np.array([20.0, 21.0, 22.0]) - 27.5)))
@@ -184,13 +245,25 @@ def test_magnitudes_converted_to_flux(tmp_path):
 def test_snana_fits_head_phot_big_endian(tmp_path):
     """Real SNANA FITS files are big-endian; pandas cannot sort those (DES-SN5YR LOWZ)."""
     from astropy.table import Table
-    phot = Table({"MJD": np.array([60000.0, 60002.0, 60001.0, 60010.0, 60011.0]),
-                  "BAND": np.array(["CSP-B/e", "CSP-B/e", "CSP-g/b", "CSP-g/b", "CSP-B/e"]),
-                  "FLUXCAL": np.array([100.0, 120.0, 90.0, 80.0, 70.0]),
-                  "FLUXCALERR": np.array([5.0, 5.0, 4.0, 4.0, 4.0])})
-    head = Table({"SNID": np.array(["SNA", "SNB"]), "PTROBS_MIN": np.array([1, 4]), "PTROBS_MAX": np.array([3, 5]),
-                  "REDSHIFT_HELIO": np.array([0.02, 0.03]), "REDSHIFT_FINAL": np.array([0.021, 0.031]),
-                  "MWEBV": np.array([0.01, 0.02])})
+
+    phot = Table(
+        {
+            "MJD": np.array([60000.0, 60002.0, 60001.0, 60010.0, 60011.0]),
+            "BAND": np.array(["CSP-B/e", "CSP-B/e", "CSP-g/b", "CSP-g/b", "CSP-B/e"]),
+            "FLUXCAL": np.array([100.0, 120.0, 90.0, 80.0, 70.0]),
+            "FLUXCALERR": np.array([5.0, 5.0, 4.0, 4.0, 4.0]),
+        }
+    )
+    head = Table(
+        {
+            "SNID": np.array(["SNA", "SNB"]),
+            "PTROBS_MIN": np.array([1, 4]),
+            "PTROBS_MAX": np.array([3, 5]),
+            "REDSHIFT_HELIO": np.array([0.02, 0.03]),
+            "REDSHIFT_FINAL": np.array([0.021, 0.031]),
+            "MWEBV": np.array([0.01, 0.02]),
+        }
+    )
     head.write(tmp_path / "X_HEAD.FITS")
     phot.write(tmp_path / "X_PHOT.FITS")
     t = only_table(load(tmp_path / "X_HEAD.FITS"))
@@ -202,8 +275,15 @@ def test_snana_fits_head_phot_big_endian(tmp_path):
 
 def test_quoted_csv_fields(tmp_path):
     """A comma inside a quoted field must not shift the columns after it."""
-    df = pd.DataFrame({"name": ["a", "b", "c"], "note": ["bands ['x', 'y'] dropped", "ok", 'say "hi", ok'],
-                       "z": [0.1, 0.2, 0.3], "mu": [38.0, 39.9, 40.9], "mu_err": [0.1, 0.2, 0.3]})
+    df = pd.DataFrame(
+        {
+            "name": ["a", "b", "c"],
+            "note": ["bands ['x', 'y'] dropped", "ok", 'say "hi", ok'],
+            "z": [0.1, 0.2, 0.3],
+            "mu": [38.0, 39.9, 40.9],
+            "mu_err": [0.1, 0.2, 0.3],
+        }
+    )
     p = tmp_path / "q.csv"
     df.to_csv(p, index=False)
     out = only_table(load(p)).df

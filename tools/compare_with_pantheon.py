@@ -11,6 +11,7 @@ prediction of the tool. The published STAT+SYS matrix is used only for comparing
 Needs the folder sncov_test_datasets_20261202 (not in the repository); see
 tools/prepare_public_datasets.py pantheon.
 """
+
 import sys
 from pathlib import Path
 
@@ -32,12 +33,16 @@ def describe(label: str, ours: np.ndarray, pub: np.ndarray) -> None:
     s = np.sqrt(np.diag(ours) / np.diag(pub))
     a, b = ours[iu], pub[iu]
     print(f"{label}")
-    print(f"  error sizes (diagonal):  ours/published median {np.median(s):.3f}, "
-          f"68% within {np.percentile(s, 16):.3f}-{np.percentile(s, 84):.3f}, "
-          f"correlation {np.corrcoef(np.diag(ours), np.diag(pub))[0, 1]:.3f}")
+    print(
+        f"  error sizes (diagonal):  ours/published median {np.median(s):.3f}, "
+        f"68% within {np.percentile(s, 16):.3f}-{np.percentile(s, 84):.3f}, "
+        f"correlation {np.corrcoef(np.diag(ours), np.diag(pub))[0, 1]:.3f}"
+    )
     if np.any(b) and np.any(a):
-        print(f"  links (off-diagonal):    correlation {np.corrcoef(a, b)[0, 1]:.4f}, "
-              f"typical size {np.std(b):.1e}, typical difference {np.std(a - b):.1e} mag^2")
+        print(
+            f"  links (off-diagonal):    correlation {np.corrcoef(a, b)[0, 1]:.4f}, "
+            f"typical size {np.std(b):.1e}, typical difference {np.std(a - b):.1e} mag^2"
+        )
 
 
 def main() -> int:
@@ -51,12 +56,14 @@ def main() -> int:
     total, stat = load(PUBLISHED)[0].matrix, load(PARTS / "STATONLY.cov")[0].matrix
 
     def key(t):
-        return [f"{n}|{s}|{z:.5f}" for n, s, z in zip(t["name"].astype(str), t["survey"].astype(str), t["z"])]
+        return [
+            f"{n}|{s}|{z:.5f}" for n, s, z in zip(t["name"].astype(str), t["survey"].astype(str), t["z"], strict=True)
+        ]
 
     row = {k: i for i, k in enumerate(key(raw))}
 
     def build(cfg):
-        cfg.fit.enabled = False                  # compare at the configured alpha, beta
+        cfg.fit.enabled = False  # compare at the configured alpha, beta
         cov = sncov.run([str(TABLE)], cfg).covariance
         ix = np.array([row[k] for k in key(cov.table)])
         if len(set(ix)) != len(ix):
@@ -79,9 +86,11 @@ def main() -> int:
     names = cov.table["name"].astype(str).str.lower().to_numpy()
     same = np.triu(names[:, None] == names[None, :], 1)
     other = np.triu(np.ones_like(same), 1) & ~same
-    print(f"  same supernova, two surveys ({same.sum()} pairs): correlation "
-          f"{np.corrcoef(cov.cov[same], total[sel][same])[0, 1]:.3f}, mean ours {cov.cov[same].mean():.4f}, "
-          f"published {total[sel][same].mean():.4f}")
+    print(
+        f"  same supernova, two surveys ({same.sum()} pairs): correlation "
+        f"{np.corrcoef(cov.cov[same], total[sel][same])[0, 1]:.3f}, mean ours {cov.cov[same].mean():.4f}, "
+        f"published {total[sel][same].mean():.4f}"
+    )
     print(f"  all other pairs: correlation {np.corrcoef(cov.cov[other], total[sel][other])[0, 1]:.4f}")
     print(f"  valid matrix: {cov.validation.passed}, repaired: {cov.repair is not None}")
 
@@ -92,9 +101,11 @@ def main() -> int:
         m = next((v for k, v in own.items() if mine.split("_")[0] in k.lower()), None)
         if m is not None:
             iu = np.triu_indices(cov.n, 1)
-            print(f"  {mine:14s} vs {theirs:7s} correlation {np.corrcoef(m[iu], pub[theirs][iu])[0, 1]:.3f}, "
-                  f"rms error ours {np.sqrt(np.mean(np.diag(m))):.4f}, published "
-                  f"{np.sqrt(np.mean(np.diag(pub[theirs]))):.4f} mag")
+            print(
+                f"  {mine:14s} vs {theirs:7s} correlation {np.corrcoef(m[iu], pub[theirs][iu])[0, 1]:.3f}, "
+                f"rms error ours {np.sqrt(np.mean(np.diag(m))):.4f}, published "
+                f"{np.sqrt(np.mean(np.diag(pub[theirs]))):.4f} mag"
+            )
     return 0
 
 

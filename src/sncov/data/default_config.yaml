@@ -5,13 +5,16 @@
 
 # Tripp standardisation:  mu = mB - M + alpha*x1 - beta*c + delta_host - delta_bias
 standardization:
-  alpha: 0.148          # stretch coefficient   (Pantheon+, Brout et al. 2022)
-  beta: 3.112           # colour coefficient    (Pantheon+, Brout et al. 2022)
+  alpha: 0.148          # stretch coefficient: Pantheon+ (Brout et al. 2022, Table 2: 0.148 +- 0.004)
+  beta: 3.112           # colour coefficient: reproduces the released Pantheon+ distances (Table 2: 3.09 +- 0.04)
+  alpha_err: 0.0        # error of a published alpha, shared by all supernovae; not used when alpha is fitted here
+  beta_err: 0.0         # error of a published beta
   M: -19.253            # absolute magnitude    (SH0ES, Riess et al. 2022)
   gamma: 0.0            # host-mass step size [mag]; 0 disables the correction
   mass_step: 10.0       # log10(M*/Msun) location of the step
   mass_tau: 0.0         # sigmoid width of the step; 0 = sharp step
-  sigma_int: 0.1        # intrinsic scatter [mag]; or per survey: {default: 0.1, LOWZ: 0.12}
+  sigma_int: 0.1        # intrinsic scatter [mag]; per survey: {default: 0.1, LOWZ: 0.12}; or fit (chi2/dof = 1 per survey)
+  sigma_int_bounds: [0.0, 0.3]   # range allowed when sigma_int is fitted
   use_biascor: true     # subtract a bias-correction column (biasCor_mu) if present
   mb_x0_offset: 10.635  # mB = -2.5 log10(x0) + offset  (SNANA convention)
 
@@ -32,7 +35,9 @@ duplicates:                   # same SN observed by several surveys -> correlate
   enabled: true
   match_by_name: true
   match_radius_arcsec: 1.0
-  max_dz: 0.001
+  max_dz: 0.001               # largest difference of the redshifts at the same position ...
+  max_dz_same_name: 0.02      # ... and with the same name
+  max_dt_days: 10.0           # peak dates farther apart: two supernovae in one galaxy, not one seen twice
 
 cuts:                         # standard cosmology-grade SALT cuts
   enabled: true
@@ -44,10 +49,15 @@ cuts:                         # standard cosmology-grade SALT cuts
   fitprob_min: 0.001
   z_min: 0.0
   z_max: 10.0
+  av_max: 1.5                 # direct method: host dust A_V and light-curve shape Delta (Hicken+2009)
+  delta_max: 0.7
 
 lightcurve:                   # only used for raw photometry (level A)
+  method: salt                # salt: fit m_B, x1, c, then alpha, beta give the distances
+                              # direct: the fit gives the distances themselves (MLCS2k2, no alpha, beta)
   model: salt3                # sncosmo source: salt3, salt2, salt3-nir, ...
   band_map: {}                # e.g. {g: desg, r: desr}  or  {B: bessellb}
+  filters: {}                 # your telescope's own curves, e.g. {g: filters/g.dat, r: filters/r.dat}
   band_prefix: sdss           # single-letter ugriz bands become <prefix><band>
   zpsys: ab                   # magnitude system when the data does not state one
   band_zpsys: {}              # per filter (wildcards allowed), e.g. {"CSP-*": csp, "CFA*": vega2}
@@ -61,20 +71,21 @@ lightcurve:                   # only used for raw photometry (level A)
   rest_wave_range: [3000.0, 8000.0]  # rest-frame effective wavelength of usable bands [Angstrom]
   min_points: 5
   min_bands: 2
+  # direct method only
+  direct_host_rv: 1.9         # R_V of host-galaxy dust (the MLCS2k2 model is trained with 1.9)
+  direct_av_scale: 0.33       # prior exp(-A_V / scale), A_V >= 0 [mag]; 0 = no prior
+  direct_z_max: 0.15          # beyond this redshift the distances drift (the model is trained on nearby supernovae): noted in the report
+  direct_model_err: 0.05      # error of the model light curves [mag]; doubled far from peak and from 4000-7000 A
+  direct_wave_range: [3400.0, 9000.0]  # rest-frame effective wavelength of usable bands [Angstrom]
 
-# Parameter fit with the covariance matrix: alpha, beta (levels A and B), M, H0, Omega_m (+ w for wCDM).
-# The matrix is rebuilt from its (mB, x1, c) blocks for every trial alpha, beta.
+# Fit of alpha and beta with the covariance matrix of (mB, x1, c), when these are available (levels A and B).
+# The matrix is rebuilt from its blocks for every trial alpha, beta.
 fit:
   enabled: true
-  model: LCDM                 # LCDM | wCDM
-  fit_alpha_beta: auto        # auto = yes when m_B, x1, c are available (levels A, B); false = keep the values above
+  fit_alpha_beta: auto        # auto = yes; false = use alpha, beta of the standardization section
   use_fitted_alpha_beta: true # exported distances and matrix use the fitted alpha, beta (false = the values above)
-  # SNe fix only M + 5 log10(H0).  H0 needs calibrator SNe with independent distances
-  # (columns IS_CALIBRATOR and CEPH_DIST, as in Pantheon+SH0ES) or a prior on M.
-  H0: auto                    # auto | calibrators | M_prior | none
-  M_prior: null               # e.g. [-19.253, 0.027]  (SH0ES, Riess et al. 2022; SNANA magnitude scale)
-  z_min: 0.01                 # Hubble-flow SNe below this redshift are not used; calibrators always are
-  min_sn: 20                  # with fewer SNe, Omega_m, w, alpha and beta are held fixed
+  z_min: 0.01                 # SNe below this redshift are not used to find alpha, beta (they stay in the matrix)
+  min_sn: 20                  # with fewer SNe, alpha and beta of the standardization section are used
 
 # Systematic budget.  Each entry contributes  C_k = scale^2 * dmu_k dmu_k^T.
 # Entries whose required columns are missing are skipped and reported.

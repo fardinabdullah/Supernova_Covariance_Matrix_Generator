@@ -1,4 +1,5 @@
 """Mathematical correctness of every building block."""
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -18,6 +19,7 @@ def canon(df):
 
 def test_distance_modulus_matches_astropy():
     from astropy.cosmology import FlatLambdaCDM
+
     z = np.array([0.01, 0.1, 0.5, 1.0, 2.0])
     ref = FlatLambdaCDM(H0=70, Om0=0.3, Tcmb0=0).distmod(z).value
     np.testing.assert_allclose(distance_modulus(z), ref, atol=2e-5)
@@ -36,8 +38,14 @@ def test_lc_variance_explicit_formula(salt_df):
     df = canon(salt_df)
     a, b = 0.15, 3.1
     var = lc_variance(salt_cov_blocks(df), a, b)
-    explicit = (df.mb_err ** 2 + a ** 2 * df.x1_err ** 2 + b ** 2 * df.c_err ** 2
-                + 2 * a * df.cov_mb_x1 - 2 * b * df.cov_mb_c - 2 * a * b * df.cov_x1_c)
+    explicit = (
+        df.mb_err**2
+        + a**2 * df.x1_err**2
+        + b**2 * df.c_err**2
+        + 2 * a * df.cov_mb_x1
+        - 2 * b * df.cov_mb_c
+        - 2 * a * b * df.cov_x1_c
+    )
     np.testing.assert_allclose(var, explicit)
 
 
@@ -47,15 +55,23 @@ def test_eta_propagation_equals_blockwise(salt_df):
     n = len(df)
     C_eta = np.zeros((3 * n, 3 * n))
     for i in range(n):
-        C_eta[3 * i:3 * i + 3, 3 * i:3 * i + 3] = S[i]
+        C_eta[3 * i : 3 * i + 3, 3 * i : 3 * i + 3] = S[i]
     Cmu = eta_to_mu_cov(C_eta, 0.14, 3.1)
     np.testing.assert_allclose(np.diag(Cmu), lc_variance(S, 0.14, 3.1))
     assert np.allclose(Cmu - np.diag(np.diag(Cmu)), 0)
 
 
 def test_x0_to_mb_jacobian():
-    df = pd.DataFrame({"x0": [1e-4, 3e-5], "x0_err": [1e-6, 2e-6], "cov_x0_x1": [1e-7, -2e-7],
-                       "cov_x0_c": [3e-8, 1e-8], "x1": [0, 0], "c": [0, 0]})
+    df = pd.DataFrame(
+        {
+            "x0": [1e-4, 3e-5],
+            "x0_err": [1e-6, 2e-6],
+            "cov_x0_x1": [1e-7, -2e-7],
+            "cov_x0_c": [3e-8, 1e-8],
+            "x1": [0, 0],
+            "c": [0, 0],
+        }
+    )
     out = ensure_mb(df)
     np.testing.assert_allclose(out["mb"], -2.5 * np.log10(df.x0) + 10.635)
     d = -2.5 / (np.log(10) * df.x0)
@@ -80,7 +96,7 @@ def test_calibration_block_structure(salt_df):
     s = df["survey"].to_numpy()
     i, j = np.where(s == s[0])[0][:2]
     k = np.where(s != s[0])[0][0]
-    assert r.matrix[i, j] == pytest.approx(0.01 ** 2) and r.matrix[i, k] == 0
+    assert r.matrix[i, j] == pytest.approx(0.01**2) and r.matrix[i, k] == 0
 
 
 def test_parameter_shift_beta(salt_df):
@@ -108,7 +124,7 @@ def test_duplicates_add_offdiagonal(salt_df):
     assert len(res.duplicates) >= 1
     names = res.table["name"].to_numpy()
     a, b = np.where(names == res.duplicates[0][0])[0][:2]
-    assert res.stat_components["duplicates"][a, b] > cfg.standardization.sigma_int ** 2 * 0.99
+    assert res.stat_components["duplicates"][a, b] > cfg.standardization.sigma_int**2 * 0.99
     assert res.validation.passed
 
 

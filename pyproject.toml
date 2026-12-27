@@ -4,14 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sncov"
-version = "1.0.0"
+dynamic = ["version"]                 # from src/sncov/__init__.py
 description = "Format-agnostic Type Ia supernova distance covariance matrix toolkit (statistical + systematic)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "BSD-3-Clause" }
 keywords = ["astronomy", "supernova", "cosmology", "covariance", "SALT3", "Hubble diagram"]
 classifiers = [
+    "Development Status :: 5 - Production/Stable",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering :: Astronomy",
     "Intended Audience :: Science/Research",
 ]
@@ -30,13 +33,15 @@ app = ["streamlit>=1.30", "plotly>=5.18"]
 excel = ["openpyxl>=3.1", "xlrd>=2.0.1"]
 hdf5 = ["h5py>=3.8", "tables>=3.8"]
 parquet = ["pyarrow>=12"]
-dev = ["pytest>=7.4"]
-docs = ["reportlab>=4.0", "pypdfium2>=4"]          # rebuild the PDF documents (docs/build)
-all = ["sncosmo>=2.10", "iminuit>=2.20", "streamlit>=1.30", "plotly>=5.18", "openpyxl>=3.1", "xlrd>=2.0.1",
-       "h5py>=3.8", "tables>=3.8", "pyarrow>=12", "pytest>=7.4"]
+dev = ["pytest>=7.4", "ruff>=0.6"]
+docs = ["reportlab>=4.0", "pypdfium2>=4", "pypdf>=5", "websockets>=13"]  # rebuild the documents (docs/build)
+all = ["sncov[lightcurves,app,excel,hdf5,parquet,dev,docs]"]
 
 [project.scripts]
 sncov = "sncov.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "sncov.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -46,4 +51,16 @@ sncov = ["data/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["network: requires internet access (SALT3 model / bandpass downloads)"]
+markers = ["network: needs the SALT3, MLCS2k2 or filter files, downloaded once from the sncosmo server"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["sncov_test_datasets_*", "external"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "NPY"]      # errors, unused code, import order, likely bugs, old NumPy calls
+ignore = [
+    "E501",     # the formatter shortens code; texts and tables may stay on one line
+    "E731",     # short named lambdas for local formulas
+]

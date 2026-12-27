@@ -7,6 +7,7 @@ A valid covariance matrix must be
     must be strictly positive definite so that C^-1 and log det C exist,
   * have a positive diagonal and correlations in [-1, 1].
 """
+
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -38,9 +39,11 @@ class ValidationReport:
 
     def summary(self) -> str:
         status = "PASSED" if self.passed else "FAILED"
-        return (f"[{status}] N={self.n}, symmetric={self.symmetric} (max|C-C^T|={self.max_asymmetry:.2e}), "
-                f"PD={self.positive_definite} (lambda_min={self.min_eigenvalue:.3e}), "
-                f"cond={self.condition_number:.3e}, Cholesky={'ok' if self.cholesky_ok else 'failed'}")
+        return (
+            f"[{status}] N={self.n}, symmetric={self.symmetric} (max|C-C^T|={self.max_asymmetry:.2e}), "
+            f"PD={self.positive_definite} (lambda_min={self.min_eigenvalue:.3e}), "
+            f"cond={self.condition_number:.3e}, Cholesky={'ok' if self.cholesky_ok else 'failed'}"
+        )
 
 
 def validate(C: np.ndarray, sym_tol: float = 1e-5) -> ValidationReport:
@@ -52,8 +55,9 @@ def validate(C: np.ndarray, sym_tol: float = 1e-5) -> ValidationReport:
     finite = bool(np.all(np.isfinite(C)))
     if not finite:
         msgs.append("matrix contains NaN or Inf")
-        return ValidationReport(n, False, np.nan, False, False, np.nan, np.nan, np.inf,
-                                False, False, np.nan, np.nan, False, msgs)
+        return ValidationReport(
+            n, False, np.nan, False, False, np.nan, np.nan, np.inf, False, False, np.nan, np.nan, False, msgs
+        )
     # asymmetry is judged element-wise against sqrt(C_ii C_jj), so matrices that
     # were stored as rounded text (e.g. 8 significant digits) still pass
     asym = float(np.max(np.abs(C - C.T)))
@@ -93,8 +97,9 @@ def validate(C: np.ndarray, sym_tol: float = 1e-5) -> ValidationReport:
     passed = finite and symmetric and diag_pos and pd_ and chol
     if passed and not msgs:
         msgs.append("all checks passed")
-    return ValidationReport(n, finite, asym, symmetric, diag_pos, lmin, lmax, cond, pd_, chol,
-                            maxcorr, logdet, passed, msgs)
+    return ValidationReport(
+        n, finite, asym, symmetric, diag_pos, lmin, lmax, cond, pd_, chol, maxcorr, logdet, passed, msgs
+    )
 
 
 def nearest_psd(C: np.ndarray, eps_rel: float = 1e-12) -> Tuple[np.ndarray, dict]:
